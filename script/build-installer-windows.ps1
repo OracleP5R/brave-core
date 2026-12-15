@@ -139,7 +139,11 @@ function Get-BuildChoices {
       $dialog.Description = 'Choose the folder where the finished Brave installer should be saved.'
       $dialog.RootFolder = 17  # Environment.SpecialFolder.MyComputer
       $dialog.ShowNewFolderButton = $true
-      $dialog.AutoUpgradeEnabled = $true
+      # AutoUpgradeEnabled only exists on newer Windows Forms; Windows
+      # PowerShell 5.1 uses .NET Framework and does not expose it.
+      if ($dialog.PSObject.Properties.Name -contains 'AutoUpgradeEnabled') {
+        $dialog.AutoUpgradeEnabled = $true
+      }
       $initialPath = if (Test-Path -LiteralPath $RootDir) {
         $RootDir
       } else {
