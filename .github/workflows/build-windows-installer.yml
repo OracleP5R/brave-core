@@ -89,10 +89,12 @@ jobs:
           if (-not (Test-Path $vswhere)) {
             throw 'vswhere.exe not found; Visual Studio is required.'
           }
-          $vs2026 = & $vswhere -version '[18.0,19.0)' -property installationPath |
-            Select-Object -First 1
+          $vs2026 = & $vswhere -version '[18.0,19.0)' -products '*' `
+            -requires Microsoft.VisualStudio.Workload.NativeDesktop `
+              Microsoft.VisualStudio.Component.VC.ATLMFC `
+            -property installationPath | Select-Object -First 1
           if (-not $vs2026) {
-            throw 'Visual Studio 2026 (18.x) not found. Use windows-2025-vs2026 or install VS 2026 on the self-hosted runner.'
+            throw 'Visual Studio 2026 (18.x) with NativeDesktop and VC.ATLMFC not found.'
           }
           Write-Host "Preflight OK: ${freeGB} GB free on NTFS ${drive}:, VS 2026 at $vs2026"
 

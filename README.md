@@ -86,7 +86,7 @@ installs Git, Node.js 26, pnpm, Python 3, Visual Studio 2026 Community with
 the C++/ATL/MFC workload, and the Windows SDK pinned by Chromium. It also
 enables Developer Mode and long paths, adds a Defender exclusion for the build
 root, clones this repository to `C:\brave-build\src\brave`, and builds an
-unsigned installer with `pnpm run init` and
+unsigned installer with a shallow `pnpm run init --no-history` followed by
 `pnpm run create_dist Release --skip_signing`. The result is copied into the
 folder you chose.
 
@@ -95,9 +95,18 @@ prompt; `-NoPrompt` skips both and defaults to `C:\brave-build\installer` with
 no shutdown. Automatic shutdown runs `shutdown.exe /s /t 0 /f` only after the
 installer has been copied, and will force-close other applications. Other
 overrides include `-RootDir`, `-RepoUrl`, `-Branch`, `-BuildConfig`,
-`-SkipPrereqs`, `-SkipSync`, and `-NoPause`. The launcher now waits for the
-elevated build to finish and propagates its exit code, so chaining another
-command with `&&` is reliable.
+`-SkipPrereqs`, `-SkipSync`, `-FullHistory`, `-MinFreeGB`, and `-NoPause`. The
+launcher now waits for the elevated build to finish and propagates its exit
+code, so chaining another command with `&&` is reliable.
+
+Reruns are incremental: downloaded installers are cached under
+`C:\brave-build\_tools`, already-installed toolchains and the pinned SDK are
+detected, a successful Chromium checkout is reused with `pnpm run sync` instead
+of `pnpm run init`, and Ninja only rebuilds changed targets. Pass
+`-FullHistory` to fetch the full Chromium Git history (uses more disk), or
+`-SkipSync` to skip both sync paths. The builder fails before downloading if
+the build drive has less than `-MinFreeGB` (default 100) free; with 120 GB free
+the default shallow checkout fits with headroom.
 
 The build root must be NTFS, contain no spaces, and have about 100 GB free;
 UAC approval is still required. Windows 10 version 1909 or older may need an
@@ -118,9 +127,10 @@ GitHub-hosted Windows runners have only 14 GB SSD, so the workflow preflights
 and fails early there; use a self-hosted or larger Windows runner with Visual
 Studio 2026 and enough disk. The `windows-2025-vs2026` hosted image includes VS
 2026 but ships SDK `10.0.26100.0`; the workflow installs the pinned
-`10.0.28000.2270` SDK, Node.js 26 and pnpm, writes dummy `.env` keys, runs
-`pnpm run init` and `pnpm run create_dist Release --skip_signing`, and uploads
-the result. The artifact is unsigned and uses placeholder keys.
+`10.0.28000.2270` SDK, Node.js 26 and pnpm, writes dummy `.env` keys, uses the
+same shallow-first/incremental-rerun sync logic, runs
+`pnpm run create_dist Release --skip_signing`, and uploads the result. The
+artifact is unsigned and uses placeholder keys.
 
 ## Clone and initialize
 

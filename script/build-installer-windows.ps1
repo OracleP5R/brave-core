@@ -13,14 +13,16 @@ Starting from a clean Windows 10 x64 machine, this script:
   * self-elevates to Administrator,
   * asks where to save the finished installer and whether to shut down when done,
   * enables Developer Mode / long paths and adds a Defender exclusion,
-  * installs Git, Node.js 26, Python 3, pnpm and Chocolatey,
+  * installs Git, Node.js 26, Python 3, pnpm and Chocolatey when missing,
+  * caches downloaded installers and reuses an existing Chromium checkout,
   * installs the Visual Studio 2026 (18.0) Community "Desktop development
     with C++" workload with ATL/MFC components,
   * installs the exact Windows 11 SDK 10.0.28000.2270 pinned by Chromium
     160.0.8195.35 (works on Windows 10),
   * clones this repository into <RootDir>\src\brave and checks out <Branch>,
   * writes a local .env with dummy API keys (required by is_official_build),
-  * runs `pnpm run init` and `pnpm run create_dist Release --skip_signing`,
+  * runs a shallow `pnpm run init --no-history` on first run, incremental
+    `pnpm run sync` on reruns, and `pnpm run create_dist Release --skip_signing`,
   * copies the resulting unsigned installer into the chosen destination.
 
 The result is for local testing only. It is unsigned and uses placeholder
@@ -51,12 +53,20 @@ dialog asks at startup.
 Skip both startup dialogs. Uses <RootDir>\installer as the destination and
 does not shut down.
 
+.PARAMETER FullHistory
+Fetch full Chromium Git history instead of the default shallow checkout.
+Uses more disk space.
+
+.PARAMETER MinFreeGB
+Fail before building if the build drive has less than this much free space.
+Default: 100.
+
 .PARAMETER SkipPrereqs
 Skip installing toolchains and assume they are already present. Windows
 Developer Mode/long-path settings and Git configuration are still applied.
 
 .PARAMETER SkipSync
-Skip `pnpm run init` (useful when re-running after a successful sync).
+Skip both `pnpm run init` and the incremental `pnpm run sync` step.
 
 .PARAMETER NoPause
 Do not wait for Enter before the window closes.
@@ -84,6 +94,8 @@ param(
   [string]$InstallerDir = '',
   [switch]$ShutdownWhenDone,
   [switch]$NoPrompt,
+  [switch]$FullHistory,
+  [int]$MinFreeGB = 100,
   [switch]$SkipPrereqs,
   [switch]$SkipSync,
   [switch]$NoPause
@@ -97,6 +109,8 @@ $script:ShutdownWhenDone = $ShutdownWhenDone
 $script:ShutdownChoiceSpecified = $PSBoundParameters.ContainsKey('ShutdownWhenDone')
 $script:NoPrompt = $NoPrompt
 $script:NoPause = $NoPause
+$script:FullHistory = $FullHistory
+$script:MinFreeGB = $MinFreeGB
 $script:DidScheduleShutdown = $false
 
 function Write-Step([string]$Message) {
@@ -202,15 +216,25 @@ function Restart-Elevated {
   }
 }
 
-function Download-File([string[]]$Urls, [string]$OutFile) {
+function Download-File([string[]]$Urls, [string]$OutFile, [switch]$Force) {
+  if (-not $Force -and (Test-Path -LiteralPath $OutFile)) {
+    $cached = Get-Item -LiteralPath $OutFile
+    if ($cached.Length -gt 0) {
+      Write-Info "Using cached download: $OutFile"
+      return
+    }
+  }
   foreach ($url in $Urls) {
+    $tempFile = "$OutFile.tmp"
+    Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
     try {
       Write-Info "Downloading $url"
-      Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
-      Invoke-WebRequest -Uri $url -OutFile $OutFile -UseBasicParsing `
+      Invoke-WebRequest -Uri $url -OutFile $tempFile -UseBasicParsing `
         -ErrorAction Stop
+      Move-Item -LiteralPath $tempFile -Destination $OutFile -Force
       return
     } catch {
+      Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
       Write-Warn "Download failed: $($_.Exception.Message)"
     }
   }
@@ -224,22 +248,40 @@ function Refresh-Path {
 }
 
 function Enable-WindowsBuildPrereqs {
-  Write-Step 'Enabling Windows Developer Mode and long paths'
+  Write-Step 'Checking Windows Developer Mode and long paths'
   $devModeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
-  New-Item -Path $devModeKey -Force | Out-Null
-  New-ItemProperty -Path $devModeKey `
-    -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 `
-    -PropertyType DWord -Force | Out-Null
+  $devMode = (Get-ItemProperty -Path $devModeKey `
+    -Name 'AllowDevelopmentWithoutDevLicense' `
+    -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense
+  if ($devMode -ne 1) {
+    New-Item -Path $devModeKey -Force | Out-Null
+    New-ItemProperty -Path $devModeKey `
+      -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 `
+      -PropertyType DWord -Force | Out-Null
+  } else {
+    Write-Info 'Developer Mode already enabled'
+  }
 
   $fsKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
-  New-ItemProperty -Path $fsKey -Name 'LongPathsEnabled' -Value 1 `
-    -PropertyType DWord -Force | Out-Null
+  $longPaths = (Get-ItemProperty -Path $fsKey -Name 'LongPathsEnabled' `
+    -ErrorAction SilentlyContinue).LongPathsEnabled
+  if ($longPaths -ne 1) {
+    New-ItemProperty -Path $fsKey -Name 'LongPathsEnabled' -Value 1 `
+      -PropertyType DWord -Force | Out-Null
+  } else {
+    Write-Info 'Long paths already enabled'
+  }
 
   try {
-    Add-MpPreference -ExclusionPath $RootDir -ErrorAction Stop
-    Write-Info "Added Windows Defender exclusion for $RootDir"
+    $prefs = Get-MpPreference -ErrorAction Stop
+    if ($prefs.ExclusionPath -notcontains $RootDir) {
+      Add-MpPreference -ExclusionPath $RootDir -ErrorAction Stop
+      Write-Info "Added Windows Defender exclusion for $RootDir"
+    } else {
+      Write-Info 'Windows Defender exclusion already present'
+    }
   } catch {
-    Write-Warn "Could not add Defender exclusion: $($_.Exception.Message)"
+    Write-Warn "Could not check Defender exclusions: $($_.Exception.Message)"
   }
 }
 
@@ -259,12 +301,25 @@ function Ensure-Chocolatey {
 }
 
 function Ensure-Git {
-  if (Get-Command git -ErrorAction SilentlyContinue) {
-    Write-Info 'Git already installed'
-    return
+  $git = Get-Command git -ErrorAction SilentlyContinue
+  if ($git) {
+    $versionText = (& git --version).Trim()
+    $versionMatch = [regex]::Match($versionText, '(\d+\.\d+\.\d+)')
+    if ($versionMatch.Success) {
+      $version = [version]$versionMatch.Groups[1].Value
+      if ($version -ge [version]'2.41') {
+        Write-Info "Git $version already installed"
+        return
+      }
+      Write-Warn "Git $version is older than 2.41; upgrading."
+    } else {
+      Write-Warn "Could not parse Git version '$versionText'; upgrading."
+    }
+    & choco upgrade -y git --no-progress
+  } else {
+    Write-Step 'Installing Git for Windows'
+    & choco install -y git --no-progress
   }
-  Write-Step 'Installing Git for Windows'
-  & choco install -y git --no-progress
   if ($LASTEXITCODE -ne 0) { throw 'Chocolatey could not install Git.' }
   Refresh-Path
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -338,11 +393,20 @@ function Ensure-Python {
 }
 
 function Ensure-Pnpm {
-  if (Get-Command pnpm -ErrorAction SilentlyContinue) {
-    Write-Info 'pnpm already installed'
-    return
+  $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
+  if ($pnpm) {
+    $versionText = (& pnpm --version).Trim()
+    $versionMatch = [regex]::Match($versionText, '(\d+\.\d+\.\d+)')
+    if ($versionMatch.Success) {
+      $version = [version]$versionMatch.Groups[1].Value
+      if ($version -ge [version]'11.28.11') {
+        Write-Info "pnpm $version already installed"
+        return
+      }
+      Write-Warn "pnpm $version is older than 11.28.11; upgrading."
+    }
   }
-  Write-Step 'Installing pnpm'
+  Write-Step 'Installing/upgrading pnpm'
   & npm install -g pnpm@latest
   if ($LASTEXITCODE -ne 0) { throw 'npm could not install pnpm.' }
   Refresh-Path
@@ -351,7 +415,24 @@ function Ensure-Pnpm {
   }
 }
 
+function Get-VS2026InstallPath {
+  $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+  if (-not (Test-Path $vswhere)) {
+    return $null
+  }
+  return (& $vswhere -version '[18.0,19.0)' -products '*' `
+    -requires Microsoft.VisualStudio.Workload.NativeDesktop `
+      Microsoft.VisualStudio.Component.VC.ATLMFC `
+    -property installationPath | Select-Object -First 1)
+}
+
 function Ensure-VisualStudio {
+  $vsPath = Get-VS2026InstallPath
+  if ($vsPath) {
+    Write-Info "Visual Studio 2026 with required C++ components already installed: $vsPath"
+    return
+  }
+
   Write-Step 'Installing Visual Studio 2026 Community with C++ workloads'
   $bootstrapper = Join-Path $ToolsDir 'vs_community_2026.exe'
   Download-File @(
@@ -368,8 +449,11 @@ function Ensure-VisualStudio {
   )
   $proc = Start-Process -FilePath $bootstrapper -ArgumentList $vsArgs `
     -Wait -PassThru
-  if ($proc.ExitCode -ne 0) {
-    Write-Warn "Visual Studio installer exited with $($proc.ExitCode); a reboot may be required before building."
+  if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+    throw "Visual Studio installer exited with $($proc.ExitCode)."
+  }
+  if (-not (Get-VS2026InstallPath)) {
+    Write-Warn 'VS 2026 with required components was not detected; a reboot may be required.'
   }
 }
 
@@ -378,8 +462,9 @@ function Ensure-WindowsSdk {
   $kitsRoot = (Get-ItemProperty -Path $installedRoots `
     -ErrorAction SilentlyContinue).KitsRoot10
   if ($kitsRoot -and
-      (Test-Path (Join-Path $kitsRoot 'Include\10.0.28000.0'))) {
-    Write-Info 'Windows SDK 10.0.28000 already installed'
+      (Test-Path (Join-Path $kitsRoot 'Include\10.0.28000.0')) -and
+      (Test-Path (Join-Path $kitsRoot 'Debuggers\x64\dbghelp.dll'))) {
+    Write-Info 'Windows SDK 10.0.28000 and Debugging Tools already installed'
     return
   }
 
@@ -396,36 +481,25 @@ function Ensure-WindowsSdk {
     '/ceip', 'off',
     '/log', ('"' + $log + '"')
   )
-  if ($proc.ExitCode -ne 0) {
-    Write-Warn "Windows SDK installer exited with $($proc.ExitCode); a reboot may be required before building."
+  if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+    throw "Windows SDK installer exited with $($proc.ExitCode). See $log."
   }
 }
 
 function Set-VsEnvironment {
   Write-Step 'Configuring the local (non-hermetic) Windows toolchain'
-  $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
-  [Environment]::SetEnvironmentVariable(
-    'DEPOT_TOOLS_WIN_TOOLCHAIN', '0', 'User')
-
-  $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-  if (Test-Path $vswhere) {
-    $vs2026 = & $vswhere -version '[18.0,19.0)' -property installationPath |
-      Select-Object -First 1
-    $vs2022 = & $vswhere -version '[17.0,18.0)' -property installationPath |
-      Select-Object -First 1
-    if ($vs2026) {
-      $env:vs2026_install = $vs2026
-      Write-Info "vs2026_install=$vs2026"
-    }
-    if ($vs2022) {
-      $env:vs2022_install = $vs2022
-    }
-    if (-not $vs2026 -and -not $vs2022) {
-      throw 'vswhere could not find Visual Studio 2026 or 2022.'
-    }
-  } else {
-    Write-Warn 'vswhere.exe not found; relying on automatic VS detection.'
+  if ($env:DEPOT_TOOLS_WIN_TOOLCHAIN -ne '0') {
+    [Environment]::SetEnvironmentVariable(
+      'DEPOT_TOOLS_WIN_TOOLCHAIN', '0', 'User')
   }
+  $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
+
+  $vs2026 = Get-VS2026InstallPath
+  if (-not $vs2026) {
+    throw 'Visual Studio 2026 with NativeDesktop and VC.ATLMFC was not found.'
+  }
+  $env:vs2026_install = $vs2026
+  Write-Info "vs2026_install=$vs2026"
 }
 
 function Ensure-Workspace {
@@ -492,13 +566,30 @@ function Ensure-DotEnv([string]$BraveDir) {
   }
 }
 
+function Test-WorkspaceInitialized {
+  $syncMarker = Join-Path $RootDir '.brave_latest_successful_sync.json'
+  $chromiumVersion = Join-Path (Join-Path $RootDir 'src') 'chrome\VERSION'
+  return ((Test-Path -LiteralPath $syncMarker) -and
+    (Test-Path -LiteralPath $chromiumVersion))
+}
+
 function Invoke-Build([string]$BraveDir) {
-  Write-Step 'Syncing Chromium and dependencies (this can take hours)'
   Push-Location $BraveDir
   try {
     if (-not $SkipSync) {
-      & pnpm run init
-      if ($LASTEXITCODE -ne 0) { throw 'pnpm run init failed.' }
+      $historyArgs = @()
+      if (-not $script:FullHistory) {
+        $historyArgs += '--no-history'
+      }
+      if (Test-WorkspaceInitialized) {
+        Write-Step 'Existing Chromium checkout found; running incremental sync'
+        & pnpm run sync @historyArgs
+        if ($LASTEXITCODE -ne 0) { throw 'pnpm run sync failed.' }
+      } else {
+        Write-Step 'First run: syncing Chromium and dependencies (this can take hours)'
+        & pnpm run init @historyArgs
+        if ($LASTEXITCODE -ne 0) { throw 'pnpm run init failed.' }
+      }
     }
 
     Write-Step "Building the $BuildConfig installer (this can take hours)"
@@ -566,15 +657,15 @@ try {
   $driveLetter = $RootDir.Substring(0, 1)
   $volume = Get-Volume -DriveLetter $driveLetter -ErrorAction SilentlyContinue
   if ($volume -and $volume.FileSystem -ne 'NTFS') {
-    Write-Warn "Drive ${driveLetter}: is $($volume.FileSystem), not NTFS."
+    throw "Drive ${driveLetter}: is $($volume.FileSystem); Chromium requires NTFS."
   }
   $oneGB = 1073741824
   $freeGB = [math]::Round((Get-PSDrive -Name $driveLetter).Free / $oneGB, 1)
   $ramGB = [math]::Round(
     (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / $oneGB, 1)
   Write-Info "Free disk: ${freeGB} GB; RAM: ${ramGB} GB"
-  if ($freeGB -lt 100) {
-    Write-Warn 'Chromium recommends at least 100 GB of free disk space.'
+  if ($freeGB -lt $script:MinFreeGB) {
+    throw "Need at least $($script:MinFreeGB) GB free on ${drive}:, found ${freeGB} GB."
   }
   if ($ramGB -lt 8) {
     Write-Warn 'Chromium recommends at least 8 GB of RAM (16 GB+ preferred).'
