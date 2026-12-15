@@ -1,0 +1,521 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+<#
+.SYNOPSIS
+One-click bootstrap and unsigned Brave installer build for Windows 10 x64.
+
+.DESCRIPTION
+Starting from a clean Windows 10 x64 machine, this script:
+
+  * self-elevates to Administrator,
+  * enables Developer Mode / long paths and adds a Defender exclusion,
+  * installs Git, Node.js 26, Python 3, pnpm and Chocolatey,
+  * installs the Visual Studio 2026 (18.0) Community "Desktop development
+    with C++" workload with ATL/MFC components,
+  * installs the exact Windows 11 SDK 10.0.28000.2270 pinned by Chromium
+    160.0.8195.35 (works on Windows 10),
+  * clones this repository into <RootDir>\src\brave and checks out <Branch>,
+  * writes a local .env with dummy API keys (required by is_official_build),
+  * runs `pnpm run init` and `pnpm run create_dist Release --skip_signing`,
+  * copies the resulting unsigned installer into <RootDir>\installer.
+
+The result is for local testing only. It is unsigned and uses placeholder
+service keys; do not distribute it.
+
+.PARAMETER RootDir
+Build root. Must be on an NTFS drive, have no spaces, and have ~100 GB free.
+Default: C:\brave-build
+
+.PARAMETER RepoUrl
+Repository to clone. Default: this fork.
+
+.PARAMETER Branch
+Branch or tag to build. Default: master (the repository's default branch).
+
+.PARAMETER BuildConfig
+Brave build configuration passed to create_dist. Default: Release.
+
+.PARAMETER SkipPrereqs
+Skip installing toolchains and assume they are already present.
+
+.PARAMETER SkipSync
+Skip `pnpm run init` (useful when re-running after a successful sync).
+
+.PARAMETER NoPause
+Do not wait for Enter before the window closes.
+
+.EXAMPLE
+# From an elevated or normal PowerShell prompt:
+.\script\build-installer-windows.ps1
+
+.EXAMPLE
+# Double-click the companion .cmd launcher instead:
+.\script\build-installer-windows.cmd
+#>
+
+[CmdletBinding()]
+param(
+  [string]$RootDir = 'C:\brave-build',
+  [string]$RepoUrl = 'https://github.com/OracleP5R/brave-core.git',
+  [string]$Branch = 'master',
+  [ValidateSet('Release', 'Component', 'Static', 'Debug')]
+  [string]$BuildConfig = 'Release',
+  [switch]$SkipPrereqs,
+  [switch]$SkipSync,
+  [switch]$NoPause
+)
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Write-Step([string]$Message) {
+  Write-Host "`n==> $Message" -ForegroundColor Cyan
+}
+function Write-Info([string]$Message) {
+  Write-Host "    $Message"
+}
+function Write-Warn([string]$Message) {
+  Write-Host "    WARNING: $Message" -ForegroundColor Yellow
+}
+
+function Test-Admin {
+  $principal = New-Object Security.Principal.WindowsPrincipal(
+    [Security.Principal.WindowsIdentity]::GetCurrent())
+  return $principal.IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Restart-Elevated {
+  $argList = @(
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    ('"' + $PSCommandPath + '"')
+  )
+  foreach ($entry in $PSBoundParameters.GetEnumerator()) {
+    if ($entry.Value -is [System.Management.Automation.SwitchParameter]) {
+      if ($entry.Value.IsPresent) {
+        $argList += ('-' + $entry.Key)
+      }
+    } else {
+      $argList += ('-' + $entry.Key + ' "' + $entry.Value + '"')
+    }
+  }
+  Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argList
+}
+
+function Download-File([string[]]$Urls, [string]$OutFile) {
+  foreach ($url in $Urls) {
+    try {
+      Write-Info "Downloading $url"
+      Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+      Invoke-WebRequest -Uri $url -OutFile $OutFile -UseBasicParsing `
+        -ErrorAction Stop
+      return
+    } catch {
+      Write-Warn "Download failed: $($_.Exception.Message)"
+    }
+  }
+  throw "Could not download any of: $($Urls -join ', ')"
+}
+
+function Refresh-Path {
+  $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $env:Path = "$machine;$user;$env:APPDATA\npm"
+}
+
+function Enable-WindowsBuildPrereqs {
+  Write-Step 'Enabling Windows Developer Mode and long paths'
+  $devModeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+  New-Item -Path $devModeKey -Force | Out-Null
+  New-ItemProperty -Path $devModeKey `
+    -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 `
+    -PropertyType DWord -Force | Out-Null
+
+  $fsKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+  New-ItemProperty -Path $fsKey -Name 'LongPathsEnabled' -Value 1 `
+    -PropertyType DWord -Force | Out-Null
+
+  try {
+    Add-MpPreference -ExclusionPath $RootDir -ErrorAction Stop
+    Write-Info "Added Windows Defender exclusion for $RootDir"
+  } catch {
+    Write-Warn "Could not add Defender exclusion: $($_.Exception.Message)"
+  }
+}
+
+function Ensure-Chocolatey {
+  if (Get-Command choco -ErrorAction SilentlyContinue) {
+    Write-Info 'Chocolatey already installed'
+    return
+  }
+  Write-Step 'Installing Chocolatey'
+  $installer = Join-Path $ToolsDir 'install-chocolatey.ps1'
+  Download-File @('https://community.chocolatey.org/install.ps1') $installer
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer | Out-Null
+  Refresh-Path
+  if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+    throw 'Chocolatey installation did not put choco.exe on PATH.'
+  }
+}
+
+function Ensure-Git {
+  if (Get-Command git -ErrorAction SilentlyContinue) {
+    Write-Info 'Git already installed'
+    return
+  }
+  Write-Step 'Installing Git for Windows'
+  & choco install -y git --no-progress
+  if ($LASTEXITCODE -ne 0) { throw 'Chocolatey could not install Git.' }
+  Refresh-Path
+  if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    throw 'Git installation did not put git.exe on PATH.'
+  }
+}
+
+function Configure-Git {
+  Write-Step 'Configuring Git for a Chromium checkout'
+  & git config --global core.autocrlf false
+  & git config --global core.filemode false
+  & git config --global core.preloadindex true
+  & git config --global core.fscache true
+  & git config --global branch.autosetuprebase always
+  & git config --global core.longpaths true
+  if (-not (& git config --global user.name)) {
+    & git config --global user.name 'Brave Builder'
+  }
+  if (-not (& git config --global user.email)) {
+    & git config --global user.email 'brave-builder@example.invalid'
+  }
+}
+
+function Ensure-Node26 {
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  if ($node) {
+    $version = (& node --version).Trim()
+    $major = [int](($version -replace '^v', '').Split('.')[0])
+    if ($major -ge 26) {
+      Write-Info "Node.js $version already installed"
+      return
+    }
+  }
+
+  Write-Step 'Installing Node.js 26 (or newer 26.x)'
+  $index = Invoke-WebRequest -Uri 'https://nodejs.org/dist/latest-v26.x/' `
+    -UseBasicParsing -ErrorAction Stop
+  $match = [regex]::Match(
+    $index.Content, 'href="(node-v26\.\d+\.\d+-x64\.msi)"')
+  if (-not $match.Success) {
+    throw 'Could not find a Node.js 26 x64 MSI on nodejs.org.'
+  }
+  $msiName = $match.Groups[1].Value
+  $url = 'https://nodejs.org/dist/latest-v26.x/' + $msiName
+  $msi = Join-Path $ToolsDir $msiName
+  Download-File @($url) $msi
+
+  $proc = Start-Process -FilePath 'msiexec.exe' -Wait -PassThru `
+    -ArgumentList @('/i', ('"' + $msi + '"'), '/quiet', '/norestart')
+  if ($proc.ExitCode -ne 0) {
+    throw "Node.js installer exited with $($proc.ExitCode)."
+  }
+  Refresh-Path
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    throw 'Node.js installation did not put node.exe on PATH.'
+  }
+}
+
+function Ensure-Python {
+  if (Get-Command python -ErrorAction SilentlyContinue) {
+    Write-Info 'Python already installed'
+    return
+  }
+  Write-Step 'Installing Python 3'
+  & choco install -y python3 --no-progress
+  if ($LASTEXITCODE -ne 0) { throw 'Chocolatey could not install Python 3.' }
+  Refresh-Path
+  if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw 'Python installation did not put python.exe on PATH.'
+  }
+}
+
+function Ensure-Pnpm {
+  if (Get-Command pnpm -ErrorAction SilentlyContinue) {
+    Write-Info 'pnpm already installed'
+    return
+  }
+  Write-Step 'Installing pnpm'
+  & npm install -g pnpm@latest
+  if ($LASTEXITCODE -ne 0) { throw 'npm could not install pnpm.' }
+  Refresh-Path
+  if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+    throw 'pnpm installation did not put pnpm on PATH.'
+  }
+}
+
+function Ensure-VisualStudio {
+  Write-Step 'Installing Visual Studio 2026 Community with C++ workloads'
+  $bootstrapper = Join-Path $ToolsDir 'vs_community_2026.exe'
+  Download-File @(
+    'https://aka.ms/vs/18/stable/vs_community.exe',
+    'https://aka.ms/vs/stable/vs_community.exe'
+  ) $bootstrapper
+
+  $vsArgs = @(
+    '--passive', '--wait', '--norestart',
+    '--locale', 'en-US',
+    '--includeRecommended',
+    '--add', 'Microsoft.VisualStudio.Workload.NativeDesktop',
+    '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC'
+  )
+  $proc = Start-Process -FilePath $bootstrapper -ArgumentList $vsArgs `
+    -Wait -PassThru
+  if ($proc.ExitCode -ne 0) {
+    Write-Warn "Visual Studio installer exited with $($proc.ExitCode); a reboot may be required before building."
+  }
+}
+
+function Ensure-WindowsSdk {
+  $installedRoots = 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots'
+  $kitsRoot = (Get-ItemProperty -Path $installedRoots `
+    -ErrorAction SilentlyContinue).KitsRoot10
+  if ($kitsRoot -and
+      (Test-Path (Join-Path $kitsRoot 'Include\10.0.28000.0'))) {
+    Write-Info 'Windows SDK 10.0.28000 already installed'
+    return
+  }
+
+  Write-Step 'Installing Windows SDK 10.0.28000.2270'
+  # Exact SDK build pinned by Chromium 160.0.8195.35's build/vs_toolchain.py.
+  $sdkUrl = 'https://go.microsoft.com/fwlink/?linkid=2370315'
+  $sdk = Join-Path $ToolsDir 'winsdksetup-10.0.28000.2270.exe'
+  $log = Join-Path $ToolsDir 'winsdksetup.log'
+  Download-File @($sdkUrl) $sdk
+
+  $proc = Start-Process -FilePath $sdk -Wait -PassThru -ArgumentList @(
+    '/features', '+',
+    '/quiet', '/norestart',
+    '/ceip', 'off',
+    '/log', ('"' + $log + '"')
+  )
+  if ($proc.ExitCode -ne 0) {
+    Write-Warn "Windows SDK installer exited with $($proc.ExitCode); a reboot may be required before building."
+  }
+}
+
+function Set-VsEnvironment {
+  Write-Step 'Configuring the local (non-hermetic) Windows toolchain'
+  $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
+  [Environment]::SetEnvironmentVariable(
+    'DEPOT_TOOLS_WIN_TOOLCHAIN', '0', 'User')
+
+  $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $vswhere) {
+    $vs2026 = & $vswhere -version '[18.0,19.0)' -property installationPath |
+      Select-Object -First 1
+    $vs2022 = & $vswhere -version '[17.0,18.0)' -property installationPath |
+      Select-Object -First 1
+    if ($vs2026) {
+      $env:vs2026_install = $vs2026
+      Write-Info "vs2026_install=$vs2026"
+    }
+    if ($vs2022) {
+      $env:vs2022_install = $vs2022
+    }
+    if (-not $vs2026 -and -not $vs2022) {
+      throw 'vswhere could not find Visual Studio 2026 or 2022.'
+    }
+  } else {
+    Write-Warn 'vswhere.exe not found; relying on automatic VS detection.'
+  }
+}
+
+function Ensure-Workspace {
+  Write-Step "Preparing workspace at $RootDir"
+  $srcDir = Join-Path $RootDir 'src'
+  $braveDir = Join-Path $srcDir 'brave'
+
+  if (Test-Path (Join-Path $braveDir '.git')) {
+    Write-Info 'Existing brave-core checkout found; updating it'
+    & git -C $braveDir fetch --prune origin
+    if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
+    & git -C $braveDir checkout $Branch
+    if ($LASTEXITCODE -ne 0) { throw "git checkout $Branch failed." }
+    if (& git -C $braveDir symbolic-ref -q HEAD) {
+      & git -C $braveDir pull --ff-only
+      if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed.' }
+    }
+  } else {
+    New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
+    & git clone $RepoUrl $braveDir
+    if ($LASTEXITCODE -ne 0) { throw 'git clone failed.' }
+    & git -C $braveDir checkout $Branch
+    if ($LASTEXITCODE -ne 0) { throw "git checkout $Branch failed." }
+  }
+  return $braveDir
+}
+
+function Ensure-DotEnv([string]$BraveDir) {
+  Write-Step 'Writing local .env with dummy official-build keys'
+  # Release builds set is_official_build=true, which asserts these GN args are
+  # non-empty. These are deliberately fake: the installer is for local testing.
+  $defaults = [ordered]@{
+    'is_brave_release_build' = '0'
+    'brave_google_api_key' = 'not-a-real-key'
+    'brave_safebrowsing_api_key' = 'not-a-real-key'
+    'brave_services_key' = 'not-a-real-key'
+    'brave_stats_api_key' = 'not-a-real-key'
+    'brave_sync_endpoint' = 'https://sync-v2.brave.com/v2'
+    'google_default_client_id' = 'not-a-real-id'
+    'google_default_client_secret' = 'not-a-real-secret'
+    'service_key_aichat' = 'not-a-real-key'
+    'service_key_search' = 'not-a-real-key'
+    'service_key_stt' = 'not-a-real-key'
+  }
+
+  $envFile = Join-Path $BraveDir '.env'
+  if (-not (Test-Path $envFile)) {
+    $lines = @(
+      '# Created by script/build-installer-windows.ps1.',
+      '# Dummy values for local, unsigned installer builds only.'
+    )
+    foreach ($key in $defaults.Keys) {
+      $lines += "$key=$($defaults[$key])"
+    }
+    Set-Content -Path $envFile -Value $lines
+    return
+  }
+
+  $existing = Get-Content -Path $envFile -Raw
+  foreach ($key in $defaults.Keys) {
+    if ($existing -notmatch "(?m)^$([regex]::Escape($key))=") {
+      Add-Content -Path $envFile -Value "$key=$($defaults[$key])"
+    }
+  }
+}
+
+function Invoke-Build([string]$BraveDir) {
+  Write-Step 'Syncing Chromium and dependencies (this can take hours)'
+  Push-Location $BraveDir
+  try {
+    if (-not $SkipSync) {
+      & pnpm run init
+      if ($LASTEXITCODE -ne 0) { throw 'pnpm run init failed.' }
+    }
+
+    Write-Step "Building the $BuildConfig installer (this can take hours)"
+    & pnpm run create_dist $BuildConfig --skip_signing
+    if ($LASTEXITCODE -ne 0) { throw 'pnpm run create_dist failed.' }
+  } finally {
+    Pop-Location
+  }
+}
+
+function Find-Installer {
+  $outDir = Join-Path (Join-Path $RootDir 'src') "out\$BuildConfig"
+  $candidates = @()
+  $candidates += @(Get-ChildItem -Path $outDir -Filter 'brave_installer*.exe' `
+    -ErrorAction SilentlyContinue)
+  $candidates += @(Get-ChildItem -Path $outDir -Filter 'Brave*Setup*.exe' `
+    -ErrorAction SilentlyContinue)
+  $candidates += @(Get-ChildItem -Path $outDir -Filter 'mini_installer.exe' `
+    -ErrorAction SilentlyContinue)
+
+  $installer = $candidates | Select-Object -First 1
+  if (-not $installer) {
+    throw "No installer found under $outDir. Check the build log above."
+  }
+
+  $destDir = Join-Path $RootDir 'installer'
+  New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+  Copy-Item -LiteralPath $installer.FullName -Destination $destDir -Force
+  return (Join-Path $destDir $installer.Name)
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+if (-not (Test-Admin)) {
+  Write-Host 'Requesting administrator privileges...' -ForegroundColor Yellow
+  Restart-Elevated
+  exit
+}
+
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$ToolsDir = Join-Path $RootDir '_tools'
+
+try {
+  Write-Step 'Checking host requirements'
+  $os = Get-CimInstance Win32_OperatingSystem
+  if ([version]$os.Version -lt [version]'10.0') {
+    throw 'Windows 10 or newer is required.'
+  }
+  if (-not [Environment]::Is64BitOperatingSystem) {
+    throw 'A 64-bit (x86-64) Windows installation is required.'
+  }
+  if ($RootDir -match '\s') {
+    throw 'RootDir must not contain spaces; Brave/Chromium builds require it.'
+  }
+  if ($RootDir -notmatch '^[A-Za-z]:\\') {
+    throw 'RootDir must be a local path such as C:\brave-build, not a UNC path.'
+  }
+  if ([int]$os.BuildNumber -le 18363) {
+    Write-Warn 'Windows 10 version 1909 or older may need an updated UCRT with SDK 10.0.28000.'
+  }
+
+  New-Item -ItemType Directory -Force -Path $RootDir, $ToolsDir | Out-Null
+  $driveLetter = $RootDir.Substring(0, 1)
+  $volume = Get-Volume -DriveLetter $driveLetter -ErrorAction SilentlyContinue
+  if ($volume -and $volume.FileSystem -ne 'NTFS') {
+    Write-Warn "Drive ${driveLetter}: is $($volume.FileSystem), not NTFS."
+  }
+  $oneGB = 1073741824
+  $freeGB = [math]::Round((Get-PSDrive -Name $driveLetter).Free / $oneGB, 1)
+  $ramGB = [math]::Round(
+    (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / $oneGB, 1)
+  Write-Info "Free disk: ${freeGB} GB; RAM: ${ramGB} GB"
+  if ($freeGB -lt 100) {
+    Write-Warn 'Chromium recommends at least 100 GB of free disk space.'
+  }
+  if ($ramGB -lt 8) {
+    Write-Warn 'Chromium recommends at least 8 GB of RAM (16 GB+ preferred).'
+  }
+
+  if (-not $SkipPrereqs) {
+    Enable-WindowsBuildPrereqs
+    Ensure-Chocolatey
+    Ensure-Git
+    Configure-Git
+    Ensure-Node26
+    Ensure-Python
+    Ensure-Pnpm
+    Ensure-VisualStudio
+    Ensure-WindowsSdk
+  }
+
+  Set-VsEnvironment
+  $BraveDir = Ensure-Workspace
+  Ensure-DotEnv $BraveDir
+  Invoke-Build $BraveDir
+  $Installer = Find-Installer
+
+  $stopwatch.Stop()
+  Write-Host "`nSUCCESS: unsigned installer copied to:`n  $Installer" `
+    -ForegroundColor Green
+  Write-Host "Elapsed time: $($stopwatch.Elapsed)"
+  Write-Host 'This build uses dummy API keys and is not signed. Do not distribute it.' -ForegroundColor Yellow
+} catch {
+  Write-Host "`nFAILED: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
+  exit 1
+} finally {
+  if (-not $NoPause) {
+    Write-Host "`nPress Enter to exit..."
+    Read-Host | Out-Null
+  }
+}

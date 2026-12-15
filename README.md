@@ -75,6 +75,26 @@ Follow the instructions for your platform:
 - [macOS](https://github.com/brave/brave-browser/wiki/macOS-Development-Environment)
 - [Windows](https://github.com/brave/brave-browser/wiki/Windows-Development-Environment)
 
+### One-click Windows 10 installer build
+
+Double-click `script/build-installer-windows.cmd`, or run
+`script\build-installer-windows.ps1` from a Windows PowerShell prompt. The
+script self-elevates, installs Git, Node.js 26, pnpm, Python 3, Visual Studio
+2026 Community with the C++/ATL/MFC workload, and the Windows SDK pinned by
+Chromium. It also enables Developer Mode and long paths, adds a Defender
+exclusion for the build root, clones this repository to
+`C:\brave-build\src\brave`, and builds an unsigned installer with
+`pnpm run init` and `pnpm run create_dist Release --skip_signing`. The result
+is copied to `C:\brave-build\installer\brave_installer.exe`.
+
+Override the defaults with `-RootDir`, `-RepoUrl`, `-Branch`, or
+`-BuildConfig`; `-SkipPrereqs` and `-SkipSync` are useful when rerunning. The
+build root must be NTFS, contain no spaces, and have about 100 GB free; UAC
+approval is still required. Windows 10 version 1909 or older may need an
+updated Universal C Runtime with the pinned SDK. The installer uses dummy
+service keys and is not signed: use it for local testing only, not
+distribution.
+
 ## Clone and initialize
 
 Once you have the prerequisites installed, you can get the code and initialize
