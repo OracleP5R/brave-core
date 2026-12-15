@@ -656,19 +656,20 @@ function Ensure-Workspace {
 
   if (Test-Path (Join-Path $braveDir '.git')) {
     Write-Info 'Existing brave-core checkout found; updating it'
-    & git -C $braveDir fetch --prune origin
+    & git -C $braveDir fetch --prune origin | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
-    & git -C $braveDir checkout $Branch
+    & git -C $braveDir checkout $Branch | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "git checkout $Branch failed." }
-    if (& git -C $braveDir symbolic-ref -q HEAD) {
-      & git -C $braveDir pull --ff-only
+    & git -C $braveDir symbolic-ref -q HEAD | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      & git -C $braveDir pull --ff-only | ForEach-Object { Write-Host $_ }
       if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed.' }
     }
   } else {
     New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
-    & git clone $RepoUrl $braveDir
+    & git clone $RepoUrl $braveDir | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw 'git clone failed.' }
-    & git -C $braveDir checkout $Branch
+    & git -C $braveDir checkout $Branch | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "git checkout $Branch failed." }
   }
   return $braveDir
