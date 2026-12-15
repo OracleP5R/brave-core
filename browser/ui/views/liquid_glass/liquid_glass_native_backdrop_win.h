@@ -34,12 +34,10 @@ class LiquidGlassNativeBackdropWin : public LiquidGlassNativeBackdrop {
  private:
   gfx::AcceleratedWidget GetHWND() const;
   bool CanApply() const;
-  void SetWindowTransparency(bool transparent);
 
   raw_ptr<views::Widget> widget_;
   std::optional<int> last_backdrop_type_;
   std::optional<bool> last_dark_mode_;
-  std::optional<bool> last_transparent_;
 };
 
 }  // namespace liquid_glass

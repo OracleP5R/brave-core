@@ -11,13 +11,7 @@
 
 #include "base/logging.h"
 #include "base/win/windows_version.h"
-#include "third_party/skia/include/core/SkColor.h"
-#include "ui/aura/window.h"
-#include "ui/aura/window_tree_host.h"
-#include "ui/color/color_id.h"
-#include "ui/color/color_provider.h"
 #include "ui/color/color_provider_key.h"
-#include "ui/compositor/compositor.h"
 #include "ui/views/widget/widget.h"
 
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
@@ -95,30 +89,6 @@ bool LiquidGlassNativeBackdropWin::IsSupported() const {
   return CanApply();
 }
 
-void LiquidGlassNativeBackdropWin::SetWindowTransparency(bool transparent) {
-  if (last_transparent_ == transparent ||
-      (!last_transparent_.has_value() && !transparent)) {
-    return;
-  }
-  aura::Window* window = widget_ ? widget_->GetNativeWindow() : nullptr;
-  ui::Compositor* compositor = widget_ ? widget_->GetCompositor() : nullptr;
-  if (!window || !compositor || !widget_->GetColorProvider()) {
-    return;
-  }
-
-  // DesktopNativeWidgetAura normally derives this from the native frame mode.
-  // Liquid Glass needs an alpha surface even when Brave uses a custom frame.
-  window->SetTransparent(transparent);
-  for (const auto& child : window->children()) {
-    child->SetTransparent(transparent);
-  }
-  compositor->SetBackgroundColor(
-      transparent
-          ? SK_ColorTRANSPARENT
-          : widget_->GetColorProvider()->GetColor(ui::kColorFrameActive));
-  last_transparent_ = transparent;
-}
-
 void LiquidGlassNativeBackdropWin::Update(const Settings& settings,
                                           bool active,
                                           bool dark_colors) {
@@ -127,13 +97,15 @@ void LiquidGlassNativeBackdropWin::Update(const Settings& settings,
     return;
   }
 
+  // Chromium already keeps the window contents and compositor transparent for
+  // its native frame on supported Windows configurations. Only the DWM
+  // material attributes are ours to change; forcing opacity here would fight
+  // DesktopNativeWidgetAura::UpdateWindowTransparency().
   // Do not rewrite DWM state for windows that never had Liquid Glass enabled.
   if (!active && !last_backdrop_type_.has_value() &&
-      !last_dark_mode_.has_value() && !last_transparent_.has_value()) {
+      !last_dark_mode_.has_value()) {
     return;
   }
-
-  SetWindowTransparency(active);
 
   // Restore the upstream Mica backdrop when Liquid Glass is off. DWM will keep
   // showing Mica only where Chromium's client area is transparent; the toolbar,
