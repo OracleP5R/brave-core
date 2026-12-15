@@ -11,7 +11,9 @@ One-click bootstrap and unsigned Brave installer build for Windows 10 x64.
 Starting from a clean Windows 10 x64 machine, this script:
 
   * self-elevates to Administrator,
-  * asks where to save the finished installer and whether to shut down when done,
+  * asks where to save the finished installer, whether to shut down when done,
+    and whether to close non-essential apps/Explorer to free memory,
+  * maximizes the build console and restores Explorer unless shutdown runs,
   * enables Developer Mode / long paths and adds a Defender exclusion,
   * installs Git, Node.js 26, Python 3, pnpm and Chocolatey when missing,
   * caches downloaded installers and reuses an existing Chromium checkout,
@@ -49,9 +51,14 @@ picker asks for it at startup.
 Shut down automatically after a successful build. When omitted, a Yes/No
 dialog asks at startup.
 
+.PARAMETER CloseUnneededApps
+Close non-essential visible apps and Windows Explorer before building. When
+omitted, a Yes/No dialog asks at startup. Explorer is restored at the end
+unless shutdown was actually scheduled; other closed apps are not reopened.
+
 .PARAMETER NoPrompt
-Skip both startup dialogs. Uses <RootDir>\installer as the destination and
-does not shut down.
+Skip all startup dialogs. Uses <RootDir>\installer as the destination, does
+not shut down, and does not close apps.
 
 .PARAMETER FullHistory
 Fetch full Chromium Git history instead of the default shallow checkout.
@@ -93,6 +100,7 @@ param(
   [string]$BuildConfig = 'Release',
   [string]$InstallerDir = '',
   [switch]$ShutdownWhenDone,
+  [switch]$CloseUnneededApps,
   [switch]$NoPrompt,
   [switch]$FullHistory,
   [int]$MinFreeGB = 100,
@@ -107,6 +115,9 @@ $ErrorActionPreference = 'Stop'
 $script:InstallerDir = $InstallerDir
 $script:ShutdownWhenDone = $ShutdownWhenDone
 $script:ShutdownChoiceSpecified = $PSBoundParameters.ContainsKey('ShutdownWhenDone')
+$script:CloseUnneededApps = $CloseUnneededApps
+$script:CloseChoiceSpecified = $PSBoundParameters.ContainsKey('CloseUnneededApps')
+$script:ExplorerWasClosed = $false
 $script:NoPrompt = $NoPrompt
 $script:NoPause = $NoPause
 $script:FullHistory = $FullHistory
@@ -127,7 +138,9 @@ function Get-BuildChoices {
   $needsFolderPicker = (-not $script:InstallerDir) -and (-not $script:NoPrompt)
   $needsShutdownPrompt = (-not $script:ShutdownChoiceSpecified) `
     -and (-not $script:NoPrompt)
-  if ($needsFolderPicker -or $needsShutdownPrompt) {
+  $needsCleanupPrompt = (-not $script:CloseChoiceSpecified) `
+    -and (-not $script:NoPrompt)
+  if ($needsFolderPicker -or $needsShutdownPrompt -or $needsCleanupPrompt) {
     Add-Type -AssemblyName System.Windows.Forms
   }
 
@@ -178,11 +191,140 @@ function Get-BuildChoices {
     }
   }
 
+  if (-not $script:CloseChoiceSpecified) {
+    if ($script:NoPrompt) {
+      $script:CloseUnneededApps = $false
+    } else {
+      $restoreNote = if ($script:ShutdownWhenDone) {
+        'Explorer will not be restored because shutdown is selected.'
+      } else {
+        'Explorer will be restored when the build finishes.'
+      }
+      $answer = [System.Windows.Forms.MessageBox]::Show(
+        "Close non-essential visible apps and Windows Explorer before building to free memory?`n`nUnsaved work in other apps will be lost. The PowerShell window will be maximized. $restoreNote",
+        'Brave installer build',
+        [System.Windows.Forms.MessageBoxButtons]::YesNo,
+        [System.Windows.Forms.MessageBoxIcon]::Question,
+        [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+      $script:CloseUnneededApps = (
+        $answer -eq [System.Windows.Forms.DialogResult]::Yes)
+    }
+  }
+
   New-Item -ItemType Directory -Force -LiteralPath $script:InstallerDir |
     Out-Null
   Write-Info "Installer destination: $script:InstallerDir"
   if ($script:ShutdownWhenDone) {
     Write-Warn 'Automatic shutdown is enabled; save any other work now.'
+  }
+}
+
+function Set-ConsoleFullScreen {
+  if (-not ('BraveBuilderConsoleWindow' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BraveBuilderConsoleWindow {
+  [DllImport("kernel32.dll")]
+  public static extern IntPtr GetConsoleWindow();
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")]
+  public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+'@
+  }
+  $hwnd = [BraveBuilderConsoleWindow]::GetConsoleWindow()
+  if ($hwnd -eq [IntPtr]::Zero) {
+    $hwnd = (Get-Process -Id $PID).MainWindowHandle
+  }
+  if ($hwnd -ne [IntPtr]::Zero) {
+    [void][BraveBuilderConsoleWindow]::ShowWindow($hwnd, 3)
+    [void][BraveBuilderConsoleWindow]::SetForegroundWindow($hwnd)
+  } else {
+    Write-Warn 'Could not find the console window to maximize.'
+  }
+}
+
+function Get-AncestorProcessIds {
+  $ids = @($PID)
+  $current = $PID
+  for ($i = 0; $i -lt 8; $i++) {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $current" `
+      -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $proc -or $proc.ParentProcessId -eq 0) { break }
+    $ids += [int]$proc.ParentProcessId
+    $current = [int]$proc.ParentProcessId
+  }
+  return $ids
+}
+
+function Close-UnneededApps {
+  if (-not $script:CloseUnneededApps) { return }
+
+  Write-Step 'Closing non-essential visible apps and Windows Explorer'
+  Set-ConsoleFullScreen
+
+  $sessionId = (Get-Process -Id $PID).SessionId
+  $userName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  $ancestorIds = Get-AncestorProcessIds
+  $protected = @(
+    'explorer', 'powershell', 'pwsh', 'powershell_ise', 'conhost', 'cmd',
+    'WindowsTerminal', 'OpenConsole', 'ApplicationFrameHost',
+    'ShellExperienceHost', 'StartMenuExperienceHost', 'SearchHost',
+    'TextInputHost', 'dwm', 'winlogon', 'csrss', 'smss', 'services',
+    'lsass', 'svchost', 'fontdrvhost', 'audiodg', 'MsMpEng',
+    'SecurityHealthService', 'SecurityHealthSystray', 'RuntimeBroker',
+    'sihost', 'taskhostw', 'ctfmon', 'WUDFHost', 'spoolsv',
+    'SearchIndexer', 'consent', 'TrustedInstaller', 'TiWorker',
+    'LogonUI', 'LockApp', 'UserOOBEBroker'
+  )
+
+  $candidates = @(Get-Process -IncludeUserName -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.SessionId -eq $sessionId -and
+      $_.MainWindowHandle -ne 0 -and
+      $_.Id -notin $ancestorIds -and
+      $_.ProcessName -notin $protected -and
+      $_.UserName -and
+      $_.UserName -ieq $userName
+    })
+  foreach ($app in $candidates) {
+    Write-Info "Closing $($app.ProcessName) (PID $($app.Id))"
+    [void]$app.CloseMainWindow()
+  }
+  Start-Sleep -Seconds 5
+  foreach ($app in $candidates) {
+    if (-not $app.HasExited) {
+      Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+    }
+  }
+
+  $explorers = @(Get-Process explorer -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $sessionId })
+  if ($explorers.Count -gt 0) {
+    foreach ($shell in $explorers) {
+      Stop-Process -Id $shell.Id -Force -ErrorAction SilentlyContinue
+    }
+    $script:ExplorerWasClosed = $true
+    Write-Info 'Windows Explorer closed; the build console stays maximized.'
+  } else {
+    Write-Info 'Windows Explorer was not running.'
+  }
+}
+
+function Restore-Explorer {
+  if (-not $script:ExplorerWasClosed) { return }
+  if ($script:DidScheduleShutdown) {
+    Write-Info 'Skipping Explorer restore because shutdown is scheduled.'
+    return
+  }
+  $sessionId = (Get-Process -Id $PID).SessionId
+  $running = @(Get-Process explorer -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $sessionId })
+  if ($running.Count -eq 0) {
+    Start-Process explorer.exe
+    Write-Info 'Windows Explorer restored.'
   }
 }
 
@@ -677,6 +819,7 @@ try {
 
   Write-Step 'Choosing build options'
   Get-BuildChoices
+  Close-UnneededApps
 
   Enable-WindowsBuildPrereqs
   Configure-Git
@@ -717,6 +860,7 @@ try {
   Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
   exit 1
 } finally {
+  Restore-Explorer
   if (-not $script:NoPause -and -not $script:DidScheduleShutdown) {
     Write-Host "`nPress Enter to exit..."
     Read-Host | Out-Null

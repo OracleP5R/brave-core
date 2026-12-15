@@ -143,7 +143,7 @@ jobs:
             -BuildConfig "${{ inputs.build_config }}" `
             -InstallerDir "${{ github.workspace }}\installer-artifact" `
             -RepoUrl "${{ github.server_url }}/${{ github.repository }}.git" `
-            -NoPrompt -NoPause -SkipPrereqs
+            -NoPrompt -NoPause -SkipPrereqs -CloseUnneededApps:$false
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

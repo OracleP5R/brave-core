@@ -79,10 +79,12 @@ Follow the instructions for your platform:
 
 Double-click `script/build-installer-windows.cmd`, or run
 `script\build-installer-windows.ps1` from a Windows PowerShell prompt. After
-UAC elevation, the script asks two questions up front: an Explorer folder
-picker for where to save the finished installer, and a Yes/No dialog for
-whether to shut down automatically once the build fully succeeds. It then
-installs Git, Node.js 26, pnpm, Python 3, Visual Studio 2026 Community with
+UAC elevation, the script asks three questions up front: an Explorer folder
+picker for where to save the finished installer, a Yes/No dialog for whether
+to shut down automatically once the build fully succeeds, and a Yes/No dialog
+for whether to close non-essential visible apps and Windows Explorer to free
+memory. It then installs Git, Node.js 26, pnpm, Python 3, Visual Studio 2026
+Community with
 the C++/ATL/MFC workload, and the Windows SDK pinned by Chromium. It also
 enables Developer Mode and long paths, adds a Defender exclusion for the build
 root, clones this repository to `C:\brave-build\src\brave`, and builds an
@@ -90,14 +92,19 @@ unsigned installer with a shallow `pnpm run init --no-history` followed by
 `pnpm run create_dist Release --skip_signing`. The result is copied into the
 folder you chose.
 
-Supply `-InstallerDir <folder>` or `-ShutdownWhenDone` to skip the matching
-prompt; `-NoPrompt` skips both and defaults to `C:\brave-build\installer` with
-no shutdown. Automatic shutdown runs `shutdown.exe /s /t 0 /f` only after the
-installer has been copied, and will force-close other applications. Other
-overrides include `-RootDir`, `-RepoUrl`, `-Branch`, `-BuildConfig`,
-`-SkipPrereqs`, `-SkipSync`, `-FullHistory`, `-MinFreeGB`, and `-NoPause`. The
-launcher now waits for the elevated build to finish and propagates its exit
-code, so chaining another command with `&&` is reliable.
+Supply `-InstallerDir <folder>`, `-ShutdownWhenDone`, or `-CloseUnneededApps`
+to skip the matching prompt; `-NoPrompt` skips all three, defaults to
+`C:\brave-build\installer`, and neither shuts down nor closes apps. Automatic
+shutdown runs `shutdown.exe /s /t 0 /f` only after the installer has been
+copied, and will force-close other applications. When cleanup is enabled, the
+script maximizes the PowerShell console, gracefully closes user-owned visible
+apps (then force-closes any that remain), stops `explorer.exe`, and restores
+Explorer in a `finally` block unless shutdown was actually scheduled. Other
+closed apps are not reopened; save your work first. Other overrides include
+`-RootDir`, `-RepoUrl`, `-Branch`, `-BuildConfig`, `-SkipPrereqs`, `-SkipSync`,
+`-FullHistory`, `-MinFreeGB`, and `-NoPause`. The launcher waits for the
+elevated build to finish and propagates its exit code, so chaining another
+command with `&&` is reliable.
 
 Reruns are incremental: downloaded installers are cached under
 `C:\brave-build\_tools`, already-installed toolchains and the pinned SDK are
