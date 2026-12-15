@@ -1513,12 +1513,14 @@ test("brave_browser_tests") {
   if (enable_brave_wayback_machine) {
     sources += [ "//brave/browser/ui/views/page_action/wayback_machine_page_action_browsertest.cc" ]
     deps += [
+      "//brave/browser/infobars",
       "//brave/browser/ui/views/infobars:browser_tests",
       "//brave/browser/ui/views/page_action",
       "//brave/components/brave_wayback_machine",
       "//chrome/browser/ui/actions",
       "//chrome/browser/ui/views/frame:browser_view_header",
       "//chrome/browser/ui/views/page_action:page_action_test_support",
+      "//components/proxy_config",
       "//ui/views:test_support",
     ]
   }
@@ -1654,6 +1656,10 @@ test("brave_browser_tests") {
 
     if (enable_containers) {
       deps += [ "//brave/components/containers/core/common:features" ]
+    }
+
+    if (enable_brave_news) {
+      deps += [ "//brave/browser/ui/views/side_panel/brave_news:browser_tests" ]
     }
   }
 
@@ -2056,6 +2062,7 @@ if (is_android) {
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.accessibility",
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.app",
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.autofill",
+      "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.brave_news",
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.brave_origin",
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.compositor",
       "//brave/android/junit:brave_junit_tests_org.chromium.chrome.browser.contextmenu",

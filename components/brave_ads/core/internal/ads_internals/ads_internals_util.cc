@@ -16,6 +16,7 @@
 #include "base/containers/flat_set.h"
 #include "base/functional/bind.h"
 #include "base/time/time.h"
+#include "base/types/optional_ref.h"
 #include "brave/components/brave_ads/core/internal/account/confirmations/confirmation_type.h"
 #include "brave/components/brave_ads/core/internal/ad_units/ad_type.h"
 #include "brave/components/brave_ads/core/internal/ads_core/ads_core_util.h"
@@ -23,16 +24,21 @@
 #include "brave/components/brave_ads/core/internal/common/logging_util.h"
 #include "brave/components/brave_ads/core/internal/creatives/conversions/campaign_conversion_database_table.h"
 #include "brave/components/brave_ads/core/internal/creatives/conversions/campaign_conversion_info.h"
+#include "brave/components/brave_ads/core/internal/creatives/conversions/order/matching_campaign_conversion_info.h"
+#include "brave/components/brave_ads/core/internal/creatives/conversions/order/order_extraction_patterns_matcher.h"
 #include "brave/components/brave_ads/core/internal/creatives/new_tab_page_ads/creative_new_tab_page_ads_database_table.h"
 #include "brave/components/brave_ads/core/internal/creatives/notification_ads/creative_notification_ads_database_table.h"
 #include "brave/components/brave_ads/core/internal/diagnostics/diagnostic_manager.h"
 #include "brave/components/brave_ads/core/internal/prefs/pref_util.h"
 #include "brave/components/brave_ads/core/internal/segments/segment_constants.h"
+#include "brave/components/brave_ads/core/internal/tabs/tab_info.h"
+#include "brave/components/brave_ads/core/internal/tabs/tab_manager.h"
 #include "brave/components/brave_ads/core/internal/user_engagement/ad_events/ad_events_database_table.h"
 #include "brave/components/brave_ads/core/internal/user_engagement/reactions/reactions.h"
 #include "brave/components/brave_ads/core/mojom/brave_ads.mojom-shared.h"
 #include "brave/components/brave_ads/core/public/history/ad_history_feature.h"
 #include "brave/components/brave_ads/core/public/prefs/pref_names.h"
+#include "url/gurl.h"
 
 namespace brave_ads {
 
@@ -73,12 +79,88 @@ base::ListValue BuildCampaignConversions(
             .Set("Ad Type",
                  GetAdType(campaign_conversion.id, notification_ad_campaign_ids,
                            new_tab_page_ad_campaign_ids))
-            .Set("URL Pattern", campaign_conversion.thank_you_url_pattern)
+            .Set("Checkout URL Pattern",
+                 campaign_conversion.checkout_url_pattern.value_or(""))
+            .Set("Thank You URL Pattern",
+                 campaign_conversion.thank_you_url_pattern)
             .Set("Expires At",
                  campaign_conversion.expire_at->InSecondsFSinceUnixEpoch())
             .Set("Observation Window",
                  static_cast<int>(
                      campaign_conversion.observation_window.InDays())));
+  }
+
+  return list;
+}
+
+// Omits the key when `campaign_conversions` never asked this tab to extract
+// the field (so the WebUI can show "not applicable" rather than "not
+// found"), sets it to an empty string when asked but nothing was found yet,
+// and otherwise sets the extracted value itself.
+void SetExtractedOrderField(
+    base::DictValue& dict,
+    std::string_view key,
+    base::optional_ref<const std::string> extracted_value,
+    bool should_extract) {
+  if (extracted_value) {
+    dict.Set(key, *extracted_value);
+  } else if (should_extract) {
+    dict.Set(key, "");
+  }
+}
+
+// Lists each matching campaign alongside which order fields it
+// requested.
+base::ListValue BuildMatchingCampaignConversions(
+    const std::vector<MatchingCampaignConversionInfo>&
+        matching_campaign_conversions) {
+  base::ListValue list;
+  list.reserve(matching_campaign_conversions.size());
+
+  for (const auto& matching_campaign_conversion :
+       matching_campaign_conversions) {
+    list.Append(
+        base::DictValue()
+            .Set("Campaign ID", matching_campaign_conversion.campaign_id)
+            .Set("Order ID", matching_campaign_conversion.should_extract_id)
+            .Set("Order Value",
+                 matching_campaign_conversion.should_extract_value));
+  }
+
+  return list;
+}
+
+base::ListValue BuildOrderExtractions(
+    const std::vector<TabInfo>& order_extractions,
+    const CampaignConversionList& campaign_conversions,
+    const AdEventList& ad_events) {
+  base::ListValue list;
+  list.reserve(order_extractions.size());
+
+  for (const auto& tab : order_extractions) {
+    // Reuses extraction's own matcher so a checkout page's requested field
+    // is never mislabeled as not requested. A tab with no navigation yet has
+    // no URL to match against.
+    const OrderExtractionInfo order_extraction = GetOrderExtraction(
+        campaign_conversions, ad_events,
+        tab.redirect_chain.empty() ? GURL() : tab.redirect_chain.back());
+
+    base::DictValue dict =
+        base::DictValue()
+            .Set("Tab ID", tab.id)
+            .Set("URL", tab.redirect_chain.empty()
+                            ? ""
+                            : tab.redirect_chain.back().spec());
+    SetExtractedOrderField(dict, "Order ID", tab.extracted_order.id,
+                           order_extraction.should_extract_id);
+    SetExtractedOrderField(dict, "Order Value", tab.extracted_order.value,
+                           order_extraction.should_extract_value);
+    SetExtractedOrderField(dict, "Order Currency", tab.extracted_order.currency,
+                           order_extraction.should_extract_value);
+    dict.Set("Matching Campaigns",
+             BuildMatchingCampaignConversions(
+                 order_extraction.matching_campaign_conversions));
+    list.Append(std::move(dict));
   }
 
   return list;
@@ -110,6 +192,10 @@ base::ListValue BuildAdEvents(const AdEventList& ad_events) {
             .Set("Created At", ad_event.created_at->InSecondsFSinceUnixEpoch());
     if (ad_event.segment != kUntargetedSegment) {
       dict.Set("Segment", ad_event.segment);
+    }
+    if (ad_event.confirmation_type == mojom::ConfirmationType::kConversion) {
+      dict.Set("Has Order ID", ad_event.has_order_id);
+      dict.Set("Has Order Value", ad_event.has_order_value);
     }
     list.Append(std::move(dict));
   }
@@ -168,6 +254,10 @@ void Successful(GetInternalsCallback callback, AdsInternalsInfo ads_internals) {
                    ads_internals.notification_ad_campaign_ids,
                    ads_internals.new_tab_page_ad_campaign_ids))
           .Set("adEvents", BuildAdEvents(ads_internals.ad_events))
+          .Set("orderExtractions",
+               BuildOrderExtractions(ads_internals.order_extractions,
+                                     ads_internals.campaign_conversions,
+                                     ads_internals.ad_events))
           .Set("confirmationQueue", std::move(ads_internals.confirmation_queue))
           .Set("paymentTokens", std::move(ads_internals.payment_tokens))
           .Set("activeNotificationAdCount",
@@ -402,6 +492,8 @@ void GetCampaignConversionsCallback(
 
   AdsInternalsInfo ads_internals;
   ads_internals.campaign_conversions = campaign_conversions;
+  ads_internals.order_extractions =
+      TabManager::GetInstance().GetOrderExtractions();
 
   database::table::CreativeNotificationAds database_table;
   database_table.GetAll(base::BindOnce(&GetNotificationAdCreativeSetIdsCallback,
