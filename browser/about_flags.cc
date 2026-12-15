@@ -8,7 +8,6 @@
 #include <initializer_list>
 
 #include "brave/browser/brave_browser_features.h"
-#include "brave/components/liquid_glass/common/liquid_glass_features.h"
 #include "brave/browser/net/features.h"
 #include "brave/browser/ui/brave_ui_features.h"
 #include "brave/browser/updater/buildflags.h"
@@ -33,6 +32,7 @@
 #include "brave/components/extension_malware_blocklist/common/features.h"
 #include "brave/components/google_sign_in_permission/features.h"
 #include "brave/components/image_metadata_stripper/common/features.h"
+#include "brave/components/liquid_glass/common/liquid_glass_features.h"
 #include "brave/components/local_ai/buildflags/buildflags.h"
 #include "brave/components/ntp_background_images/browser/features.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
@@ -1776,7 +1776,7 @@ constexpr flags_ui::FeatureEntry::Choice kVerticalTabMigrationChoices[] = {
           "Liquid Glass website backgrounds",                                  \
           "Experimental native desktop materials behind translucent "        \
           "website backgrounds. Requires the Appearance setting.",            \
-          kOsWin | kOsLinux | kOsMac,                                         \
+          kOsWin | kOsMac,                                                   \
           FEATURE_VALUE_TYPE(                                                  \
               liquid_glass::features::kBraveLiquidGlass),                      \
       },                                                                       \

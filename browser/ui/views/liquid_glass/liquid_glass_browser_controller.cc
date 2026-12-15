@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
 #include "brave/browser/ui/views/liquid_glass/liquid_glass_native_backdrop.h"
@@ -60,6 +61,11 @@ bool LiquidGlassBrowserController::IsNativeBackdropSupportedForTesting() const {
 }
 
 void LiquidGlassBrowserController::Update() {
+  if (updating_) {
+    return;
+  }
+  base::AutoReset<bool> updating(&updating_, true);
+
   if (!browser_view_ || !prefs_ || !widget_ || !native_backdrop_) {
     return;
   }
@@ -69,6 +75,8 @@ void LiquidGlassBrowserController::Update() {
       IsNativeBackdropSupported() && native_backdrop_->IsSupported();
   const bool reduced_transparency = PrefersReducedTransparency();
   const bool fullscreen = widget_->IsFullscreen();
+  // The native material follows the OS only with auto adaptation; otherwise it
+  // matches the stylesheet's fixed light tint.
   const bool dark_colors =
       settings_.auto_color_scheme && PrefersDarkColors();
 
@@ -146,8 +154,16 @@ void LiquidGlassBrowserController::OnWidgetDestroying(views::Widget* widget) {
 
 void LiquidGlassBrowserController::OnWebContentsDestroyed(
     content::WebContents* web_contents) {
-  // The WebContents is already being destroyed; do not call back into it.
-  tab_observers_.erase(web_contents);
+  // `WebContentsDestroyed()` is followed by ResetWebContents(), which clears
+  // the observer's pointer. Erase by that state rather than by raw address so
+  // a newly allocated WebContents at the same address cannot be removed.
+  for (auto it = tab_observers_.begin(); it != tab_observers_.end();) {
+    if (it->second->web_contents_destroyed() || it->first == web_contents) {
+      it = tab_observers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 void LiquidGlassBrowserController::RestoreAll() {
@@ -157,8 +173,8 @@ void LiquidGlassBrowserController::RestoreAll() {
       view->SetBackgroundVisible(true);
     }
   }
-  for (auto& [web_contents, observer] : tab_observers_) {
-    observer->Reset();
+  for (auto& entry : tab_observers_) {
+    entry.second->Reset();
   }
   tab_observers_.clear();
   if (native_backdrop_) {
@@ -179,7 +195,11 @@ LiquidGlassBrowserController::TabObserver::~TabObserver() {
 
 void LiquidGlassBrowserController::TabObserver::SetTransparent(
     bool transparent) {
-  if (transparent_ == transparent || !web_contents()) {
+  if (transparent_ == transparent) {
+    return;
+  }
+  if (!web_contents()) {
+    transparent_ = transparent;
     return;
   }
   if (transparent) {
@@ -193,6 +213,7 @@ void LiquidGlassBrowserController::TabObserver::SetTransparent(
 void LiquidGlassBrowserController::TabObserver::Reset() {
   SetTransparent(false);
   pending_url_ = GURL();
+  transparent_ = false;
 }
 
 void LiquidGlassBrowserController::TabObserver::ReadyToCommitNavigation(
@@ -220,10 +241,10 @@ void LiquidGlassBrowserController::TabObserver::DidFinishNavigation(
 void LiquidGlassBrowserController::TabObserver::WebContentsDestroyed() {
   content::WebContents* web_contents = this->web_contents();
   pending_url_ = GURL();
+  // The WebContents is already being destroyed; don't call back into it from
+  // the observer's destructor. Erase after the notification unwinds.
+  transparent_ = false;
   if (controller_) {
-    // Erase after the notification unwinds: deleting this observer from its
-    // own callback would be unsafe, and the WebContents must not be touched
-    // again once destruction has started.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(&LiquidGlassBrowserController::OnWebContentsDestroyed,

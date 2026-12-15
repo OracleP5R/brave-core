@@ -23,7 +23,7 @@ bool IsNativeBackdropSupported() {
 
 #if BUILDFLAG(IS_WIN)
   // DWMWA_SYSTEMBACKDROP_TYPE (Mica/Acrylic) requires Windows 11 22H2. The
-  // per-window check in liquid_glass_native_window_win.cc additionally
+  // per-window check in liquid_glass_native_backdrop_win.cc additionally
   // verifies WS_EX_NOREDIRECTIONBITMAP and DWM availability.
   return base::win::GetVersion() >= base::win::Version::WIN11_22H2;
 #elif BUILDFLAG(IS_MAC)

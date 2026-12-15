@@ -30,7 +30,7 @@ class LiquidGlassNativeBackdropMac : public LiquidGlassNativeBackdrop {
  private:
   // Objective-C state lives in the .mm so this header stays C++-safe.
   struct State;
-  void RemoveBackdrop();
+  void RemoveBackdrop(bool restore_window_state);
 
   std::unique_ptr<State> state_;
 };

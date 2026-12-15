@@ -71,6 +71,7 @@ class LiquidGlassBrowserController : public ui::NativeThemeObserver,
 
     const GURL& pending_url() const { return pending_url_; }
     bool transparent() const { return transparent_; }
+    bool web_contents_destroyed() const { return !web_contents(); }
     void SetTransparent(bool transparent);
     void Reset();
 
@@ -113,6 +114,7 @@ class LiquidGlassBrowserController : public ui::NativeThemeObserver,
   std::map<content::WebContents*, std::unique_ptr<TabObserver>> tab_observers_;
   Settings settings_;
   bool active_ = false;
+  bool updating_ = false;
 
   base::WeakPtrFactory<LiquidGlassBrowserController> weak_factory_{this};
 };

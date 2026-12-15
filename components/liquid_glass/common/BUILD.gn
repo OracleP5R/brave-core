@@ -18,6 +18,7 @@ source_set("common") {
 
   deps = [
     "//base",
+    "//components/pref_registry",
     "//components/prefs",
     "//ui/base",
     "//ui/native_theme",

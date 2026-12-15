@@ -1,17 +1,25 @@
-# Copyright (c) 2026 The Brave Authors. All rights reserved.
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this file,
-# You can obtain one at https://mozilla.org/MPL/2.0/.
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+source_set("config") {
+  sources = [
+    "liquid_glass_renderer_config.cc",
+    "liquid_glass_renderer_config.h",
+  ]
+
+  deps = [ "//base" ]
+}
 
 source_set("renderer") {
   sources = [
     "liquid_glass_render_frame_observer.cc",
     "liquid_glass_render_frame_observer.h",
-    "liquid_glass_renderer_config.cc",
-    "liquid_glass_renderer_config.h",
   ]
 
   deps = [
+    ":config",
     "//base",
     "//brave/components/liquid_glass/common",
     "//content/public/renderer",
@@ -27,7 +35,8 @@ source_set("unit_tests") {
   sources = [ "liquid_glass_renderer_config_unittest.cc" ]
 
   deps = [
-    ":renderer",
+    ":config",
+    "//base",
     "//base/test:test_support",
     "//testing/gtest",
   ]

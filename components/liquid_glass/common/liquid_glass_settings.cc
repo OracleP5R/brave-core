@@ -6,12 +6,13 @@
 #include "brave/components/liquid_glass/common/liquid_glass_settings.h"
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 
 #include "base/feature_list.h"
 #include "base/strings/string_util.h"
-#include "base/values.h"
 #include "base/strings/stringprintf.h"
+#include "base/values.h"
 #include "brave/components/liquid_glass/common/liquid_glass_features.h"
 #include "brave/components/liquid_glass/common/pref_names.h"
 #include "components/prefs/pref_service.h"
@@ -52,9 +53,11 @@ Tint TintForMaterial(Material material, bool dark_colors) {
 
 std::string TintColor(Material material, bool dark_colors, int opacity) {
   const Tint tint = TintForMaterial(material, dark_colors);
-  // Higher opacity means a thinner tint over the native backdrop. The tint is
-  // deliberately subtle: the OS material provides the color and the blur.
-  const double alpha = (100 - opacity) / 100.0 * 0.65;
+  // Higher opacity means a thicker tint over the native backdrop. The tint is
+  // deliberately not fully opaque even at the maximum, so the OS material
+  // remains visible.
+  const double alpha =
+      std::clamp(opacity, kMinOpacity, kMaxOpacity) / 100.0 * 0.9;
   return base::StringPrintf("rgba(%d, %d, %d, %.3f)", tint.r, tint.g, tint.b,
                             alpha);
 }
@@ -65,11 +68,11 @@ std::string TintColor(Material material, bool dark_colors, int opacity) {
 // wrappers. Interactive components, media, dialogs and cards are never
 // targeted. No JavaScript, DOM walking or MutationObserver is involved, so
 // dynamically generated content is covered by the cascade for free.
-constexpr std::string_view kSheetTemplate = R"CSS(
-@media screen and (not (forced-colors: active)) and
-       (not (prefers-reduced-transparency: reduce)) {
+constexpr char kSheetTemplate[] = R"CSS(
+@media %s {
   html {
     background-color: %s !important;
+    backdrop-filter: blur(%dpx) saturate(140%%) !important;
   }
   :where(body) {
     background-color: transparent !important;
@@ -87,8 +90,25 @@ constexpr std::string_view kSheetTemplate = R"CSS(
 }
 )CSS";
 
-std::string SheetForTint(const std::string& tint) {
-  return base::StringPrintf(std::string(kSheetTemplate).c_str(), tint.c_str());
+// Keep all guards in one media condition: nested @media inside a
+// prefers-color-scheme block is easy to get wrong, and `not (feature)` is less
+// widely supported than the explicit `none` / `no-preference` values.
+constexpr std::string_view kGuardedMedia =
+    "screen and (forced-colors: none) and "
+    "(prefers-reduced-transparency: no-preference)";
+constexpr std::string_view kLightMedia =
+    "screen and (prefers-color-scheme: light) and (forced-colors: none) and "
+    "(prefers-reduced-transparency: no-preference)";
+constexpr std::string_view kDarkMedia =
+    "screen and (prefers-color-scheme: dark) and (forced-colors: none) and "
+    "(prefers-reduced-transparency: no-preference)";
+
+std::string SheetForTint(std::string_view media_condition,
+                         const std::string& tint,
+                         int blur_px) {
+  const std::string media(media_condition);
+  return base::StringPrintf(kSheetTemplate, media.c_str(), tint.c_str(),
+                            blur_px);
 }
 
 }  // namespace
@@ -184,19 +204,22 @@ std::string BuildStyleSheet(const Settings& settings, bool dark_colors) {
     return {};
   }
 
-  const std::string tint =
-      TintColor(settings.material, dark_colors, settings.opacity);
+  const int opacity =
+      std::clamp(settings.opacity, kMinOpacity, kMaxOpacity);
+  const int blur_px =
+      std::clamp(settings.blur, kMinBlur, kMaxBlur) / 4;
+
   if (settings.auto_color_scheme) {
-    const std::string light_tint =
-        TintColor(settings.material, /*dark_colors=*/false, settings.opacity);
-    const std::string dark_tint =
-        TintColor(settings.material, /*dark_colors=*/true, settings.opacity);
-    return base::StringPrintf(
-        "@media screen and (prefers-color-scheme: light) { %s }\n"
-        "@media screen and (prefers-color-scheme: dark) { %s }\n",
-        SheetForTint(light_tint).c_str(), SheetForTint(dark_tint).c_str());
+    return SheetForTint(kLightMedia,
+                        TintColor(settings.material, false, opacity),
+                        blur_px) +
+           SheetForTint(kDarkMedia,
+                        TintColor(settings.material, true, opacity),
+                        blur_px);
   }
-  return SheetForTint(tint);
+  return SheetForTint(kGuardedMedia,
+                     TintColor(settings.material, dark_colors, opacity),
+                     blur_px);
 }
 
 }  // namespace liquid_glass

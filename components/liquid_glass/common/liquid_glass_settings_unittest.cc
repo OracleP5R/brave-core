@@ -132,12 +132,13 @@ TEST_F(LiquidGlassSettingsTest, StyleSheet) {
   settings.opacity = 60;
   const std::string adaptive = BuildStyleSheet(settings, false);
   EXPECT_NE(std::string::npos,
-            adaptive.find("@media (prefers-color-scheme: light)"));
+            adaptive.find("(prefers-color-scheme: light)"));
   EXPECT_NE(std::string::npos,
-            adaptive.find("@media (prefers-color-scheme: dark)"));
+            adaptive.find("(prefers-color-scheme: dark)"));
   EXPECT_NE(std::string::npos, adaptive.find("prefers-reduced-transparency"));
   EXPECT_NE(std::string::npos, adaptive.find("forced-colors"));
   EXPECT_NE(std::string::npos, adaptive.find("background-color: transparent"));
+  EXPECT_NE(std::string::npos, adaptive.find("backdrop-filter"));
   // Media, interactive components and cards must never be made transparent.
   EXPECT_EQ(std::string::npos, adaptive.find("canvas {"));
   EXPECT_EQ(std::string::npos, adaptive.find("video {"));
@@ -147,6 +148,8 @@ TEST_F(LiquidGlassSettingsTest, StyleSheet) {
   settings.auto_color_scheme = false;
   const std::string fixed = BuildStyleSheet(settings, false);
   EXPECT_EQ(std::string::npos, fixed.find("prefers-color-scheme"));
+  EXPECT_NE(std::string::npos,
+            fixed.find("@media screen and (forced-colors: none)"));
 
   settings.excluded_sites = {"example.com"};
   const std::string with_sites = BuildStyleSheet(settings, false);
@@ -156,6 +159,19 @@ TEST_F(LiquidGlassSettingsTest, StyleSheet) {
 
   settings.material = Material::kAcrylic;
   EXPECT_NE(fixed, BuildStyleSheet(settings, false));
+
+  // Numeric prefs are clamped and mapped to CSS values; strings never leak in.
+  settings.excluded_sites.clear();
+  settings.opacity = 10;
+  settings.blur = 0;
+  const std::string clear = BuildStyleSheet(settings, false);
+  settings.opacity = 95;
+  settings.blur = 100;
+  const std::string solid = BuildStyleSheet(settings, false);
+  EXPECT_NE(clear, solid);
+  EXPECT_NE(std::string::npos, solid.find("blur(25px)"));
+  EXPECT_NE(std::string::npos, solid.find("0.855"));
+  EXPECT_NE(std::string::npos, clear.find("0.090"));
 }
 
 }  // namespace liquid_glass

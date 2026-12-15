@@ -67,9 +67,10 @@ bool ShouldApplyEffect(const Settings& settings,
 
 // Builds the Blink user-origin stylesheet. `dark_colors` is only used when the
 // user disabled automatic light/dark adaptation; with adaptation enabled the
-// sheet uses prefers-color-scheme media queries instead. Only numeric values
-// and fixed color literals end up in the CSS - never pref strings - so site
-// content cannot inject rules through a preference.
+// sheet uses prefers-color-scheme media queries instead. Opacity and blur are
+// clamped and mapped to numeric CSS values. Only numeric values and fixed
+// color literals end up in the CSS - never pref strings - so site content
+// cannot inject rules through a preference.
 std::string BuildStyleSheet(const Settings& settings, bool dark_colors);
 
 }  // namespace liquid_glass

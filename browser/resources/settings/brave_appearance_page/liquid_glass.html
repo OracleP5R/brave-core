@@ -1,7 +1,16 @@
 <!-- This file will be converted into liquid_glass.html.js using //tools/grit/preprocess_if_expr -->
 <style include="cr-shared-style settings-shared md-select">
+  .liquid-glass-slider-group {
+    width: 220px;
+  }
   .liquid-glass-slider {
     width: 220px;
+  }
+  .liquid-glass-slider-labels {
+    color: var(--cr-secondary-text-color);
+    display: flex;
+    font-size: 12px;
+    justify-content: space-between;
   }
   .liquid-glass-site-list {
     display: flex;
@@ -25,6 +34,7 @@
     id="liquidGlassEnabled"
     class="cr-row first"
     pref-key="brave.liquid_glass.enabled"
+    disabled="[[!isLiquidGlassNativeSupported_]]"
     label="$i18n{appearanceSettingsLiquidGlassEnabled}"
     sub-label="$i18n{appearanceSettingsLiquidGlassEnabledSubLabel}">
   </settings-toggle-button>
@@ -41,26 +51,40 @@
       <div class="flex">
         <div class="label">$i18n{appearanceSettingsLiquidGlassOpacity}</div>
       </div>
-      <cr-slider
-        class="liquid-glass-slider"
-        value="[[opacityValue_]]"
-        min="10"
-        max="95"
-        on-cr-slider-value-changed="onOpacityChanged_">
-      </cr-slider>
+      <div class="liquid-glass-slider-group">
+        <cr-slider
+          class="liquid-glass-slider"
+          value="[[opacityValue_]]"
+          min="10"
+          max="95"
+          aria-label="$i18n{appearanceSettingsLiquidGlassOpacity}"
+          on-cr-slider-value-changed="onOpacityChanged_">
+        </cr-slider>
+        <div class="liquid-glass-slider-labels">
+          <span>$i18n{appearanceSettingsLiquidGlassOpacityMin}</span>
+          <span>$i18n{appearanceSettingsLiquidGlassOpacityMax}</span>
+        </div>
+      </div>
     </div>
 
     <div class="cr-row settings-box">
       <div class="flex">
         <div class="label">$i18n{appearanceSettingsLiquidGlassBlur}</div>
       </div>
-      <cr-slider
-        class="liquid-glass-slider"
-        value="[[blurValue_]]"
-        min="0"
-        max="100"
-        on-cr-slider-value-changed="onBlurChanged_">
-      </cr-slider>
+      <div class="liquid-glass-slider-group">
+        <cr-slider
+          class="liquid-glass-slider"
+          value="[[blurValue_]]"
+          min="0"
+          max="100"
+          aria-label="$i18n{appearanceSettingsLiquidGlassBlur}"
+          on-cr-slider-value-changed="onBlurChanged_">
+        </cr-slider>
+        <div class="liquid-glass-slider-labels">
+          <span>$i18n{appearanceSettingsLiquidGlassBlurMin}</span>
+          <span>$i18n{appearanceSettingsLiquidGlassBlurMax}</span>
+        </div>
+      </div>
     </div>
 
     <div class="cr-row settings-box">
@@ -92,8 +116,10 @@
     <div class="cr-row settings-box">
       <cr-input
         id="siteInput"
-        value="{{newSite_}}"
-        placeholder="$i18n{appearanceSettingsLiquidGlassSitePlaceholder}">
+        value="[[newSite_]]"
+        placeholder="$i18n{appearanceSettingsLiquidGlassSitePlaceholder}"
+        on-input="onSiteInputChanged_"
+        on-change="onAddSiteClick_">
       </cr-input>
       <cr-button on-click="onAddSiteClick_">
         $i18n{appearanceSettingsLiquidGlassAddSite}

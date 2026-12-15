@@ -9,8 +9,8 @@ import { css } from '//resources/lit/v3_0/lit.rollup.js'
 import { SettingsAppearancePageElement } from './appearance_page-chromium.js'
 
 // Registers <settings-brave-appearance-toolbar> and the Liquid Glass section,
-// which are woven into settings-appearance-page's template by the lit_mangler
-// override below.
+// which are woven into settings-appearance-page's template by the companion
+// appearance_page.html.ts lit_mangler override.
 import '../brave_appearance_page/liquid_glass.js'
 import '../brave_appearance_page/toolbar.js'
 

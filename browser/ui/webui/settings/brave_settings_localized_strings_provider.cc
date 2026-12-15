@@ -1266,9 +1266,6 @@ void BraveAddCommonStrings(content::WebUIDataSource* html_source,
   html_source->AddBoolean("isHistoryEmbeddingsFeatureEnabled", false);
 #endif  // BUILDFLAG(ENABLE_LOCAL_AI)
 
-  html_source->AddBoolean("isLiquidGlassNativeSupported",
-                          liquid_glass::IsNativeBackdropSupported());
-
   html_source->AddString("braveLeoAssistantTabOrganizationDesc",
                          l10n_util::GetStringFUTF16(
                              IDS_SETTINGS_LEO_ASSISTANT_TAB_ORGANIZATION_DESC,
@@ -1477,6 +1474,9 @@ void BraveAddLocalizedStrings(content::WebUIDataSource* html_source,
 
   html_source->AddBoolean("isMediaRouterEnabled",
                           media_router::MediaRouterEnabled(profile));
+
+  html_source->AddBoolean("isLiquidGlassNativeSupported",
+                          liquid_glass::IsNativeBackdropSupported());
 
   html_source->AddBoolean(
       "isHttpsByDefaultEnabled",

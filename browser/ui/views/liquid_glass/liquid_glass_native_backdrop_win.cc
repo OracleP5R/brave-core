@@ -82,9 +82,10 @@ bool LiquidGlassNativeBackdropWin::CanApply() const {
     return false;
   }
   // DWM system backdrops require the DirectComposition redirection surface to
-  // be disabled. Chromium sets this style via viz::ShouldRemoveRedirectionBitmap
-  // on supported configurations.
-  if ((::GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) == 0) {
+  // be disabled. Chromium sets this style via
+  // viz::ShouldRemoveRedirectionBitmap on supported configurations.
+  const LONG_PTR ex_style = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+  if ((ex_style & WS_EX_NOREDIRECTIONBITMAP) == 0) {
     return false;
   }
   return hwnd == ::GetAncestor(hwnd, GA_ROOT);
@@ -108,7 +109,7 @@ void LiquidGlassNativeBackdropWin::SetWindowTransparency(bool transparent) {
   // DesktopNativeWidgetAura normally derives this from the native frame mode.
   // Liquid Glass needs an alpha surface even when Brave uses a custom frame.
   window->SetTransparent(transparent);
-  for (aura::Window* child : window->children()) {
+  for (const auto& child : window->children()) {
     child->SetTransparent(transparent);
   }
   compositor->SetBackgroundColor(
@@ -123,6 +124,12 @@ void LiquidGlassNativeBackdropWin::Update(const Settings& settings,
                                           bool dark_colors) {
   HWND hwnd = GetHWND();
   if (!hwnd || !CanApply()) {
+    return;
+  }
+
+  // Do not rewrite DWM state for windows that never had Liquid Glass enabled.
+  if (!active && !last_backdrop_type_.has_value() &&
+      !last_dark_mode_.has_value() && !last_transparent_.has_value()) {
     return;
   }
 

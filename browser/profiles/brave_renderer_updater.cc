@@ -12,9 +12,9 @@
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/constants/pref_names.h"
 #include "brave/components/de_amp/browser/de_amp_util.h"
+#include "brave/components/de_amp/common/pref_names.h"
 #include "brave/components/liquid_glass/common/liquid_glass_settings.h"
 #include "brave/components/liquid_glass/common/native_support.h"
-#include "brave/components/de_amp/common/pref_names.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
@@ -320,6 +320,8 @@ void BraveRendererUpdater::UpdateRenderer(
       liquid_glass_settings.enabled &&
       liquid_glass::IsNativeBackdropSupported() &&
       !liquid_glass::PrefersReducedTransparency();
+  // With auto adaptation on, BuildStyleSheet emits light/dark media queries
+  // and ignores dark_colors. With it off, use the fixed light tint.
   params->liquid_glass_style_sheet = liquid_glass::BuildStyleSheet(
       liquid_glass_settings,
       liquid_glass_settings.auto_color_scheme &&

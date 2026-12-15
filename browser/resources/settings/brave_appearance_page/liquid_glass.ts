@@ -13,7 +13,10 @@ import '../settings_page/settings_section.js'
 import '../settings_shared.css.js'
 import '../settings_vars.css.js'
 
-import {PrefServiceObserverMixin, PrefServiceObserverMixinInterface} from '../pref_service_observer_mixin.js'
+import {
+  PrefServiceObserverMixin,
+  PrefServiceObserverMixinInterface,
+} from '../pref_service_observer_mixin.js'
 import {I18nMixin, I18nMixinInterface} from 'chrome://resources/cr_elements/i18n_mixin.js'
 import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js'
 import {loadTimeData} from '../i18n_setup.js'
@@ -107,8 +110,7 @@ export class SettingsBraveAppearanceLiquidGlassElement extends
     super.connectedCallback()
     this.mirrorPref(kEnabledPref, 'enabledPref_')
 
-    for (const key of [
-      kOpacityPref, kBlurPref, kExcludedSitesPref]) {
+    for (const key of [kOpacityPref, kBlurPref, kExcludedSitesPref]) {
       chrome.settingsPrivate.getPref(key).then(
           (pref: PrefObject<unknown>) => this.onPrefChanged_(pref))
     }
@@ -151,12 +153,29 @@ export class SettingsBraveAppearanceLiquidGlassElement extends
     }
   }
 
-  private onOpacityChanged_(event: CustomEvent<{value: number}>) {
-    chrome.settingsPrivate.setPref(kOpacityPref, Math.round(event.detail.value))
+  private onOpacityChanged_(event: Event) {
+    const slider = event.target as HTMLElement & {value: number}
+    const value = Math.round(slider.value)
+    if (value === this.opacityValue_) {
+      return
+    }
+    chrome.settingsPrivate.setPref(kOpacityPref, value)
   }
 
-  private onBlurChanged_(event: CustomEvent<{value: number}>) {
-    chrome.settingsPrivate.setPref(kBlurPref, Math.round(event.detail.value))
+  private onBlurChanged_(event: Event) {
+    const slider = event.target as HTMLElement & {value: number}
+    const value = Math.round(slider.value)
+    if (value === this.blurValue_) {
+      return
+    }
+    chrome.settingsPrivate.setPref(kBlurPref, value)
+  }
+
+  private onSiteInputChanged_(event: Event) {
+    // `input` is composed, so Polymer sees the cr-input host as the target;
+    // its `value` property reflects the inner native input.
+    const target = event.target as HTMLElement & {value?: string}
+    this.newSite_ = target.value ?? ''
   }
 
   private normalizeSite_(input: string): string {
@@ -177,7 +196,13 @@ export class SettingsBraveAppearanceLiquidGlassElement extends
     } else if (value.startsWith('*.')) {
       value = value.slice(2)
     }
-    return value.split(':')[0]
+    // Let URL normalize ports, IPv6 literals and invalid hosts, matching the
+    // GURL normalization in liquid_glass_settings.cc.
+    try {
+      return new URL('https://' + value).hostname
+    } catch {
+      return ''
+    }
   }
 
   private onAddSiteClick_() {
@@ -186,18 +211,16 @@ export class SettingsBraveAppearanceLiquidGlassElement extends
       return
     }
     const sites = [...this.excludedSites_, site]
-    chrome.settingsPrivate.setPref(kExcludedSitesPref, sites).then(() => {
-      this.excludedSites_ = sites
-      this.newSite_ = ''
-    })
+    chrome.settingsPrivate.setPref(kExcludedSitesPref, sites)
+    this.excludedSites_ = sites
+    this.newSite_ = ''
   }
 
   private onRemoveSiteClick_(event: {model: {index: number}}) {
     const sites = this.excludedSites_.filter(
         (_, index) => index !== event.model.index)
-    chrome.settingsPrivate.setPref(kExcludedSitesPref, sites).then(() => {
-      this.excludedSites_ = sites
-    })
+    chrome.settingsPrivate.setPref(kExcludedSitesPref, sites)
+    this.excludedSites_ = sites
   }
 }
 

@@ -768,7 +768,6 @@ source_set("ui") {
     }
 
     deps += [
-      "//brave/components/liquid_glass/common",
       "//ui/compositor",
       "//ui/native_theme",
       "//ui/views",
@@ -825,6 +824,7 @@ source_set("ui") {
       ]
 
       deps += [ "//chrome/browser/ui/cocoa" ]
+      frameworks = [ "AppKit.framework" ]
     }
   }
 
@@ -1175,6 +1175,7 @@ source_set("ui") {
       "//brave/components/brave_welcome/common",
       "//brave/components/brave_welcome_ui:generated_resources",
       "//brave/components/commands/common",
+      "//brave/components/liquid_glass/common",
       "//brave/components/version_info",
       "//chrome/app:branded_strings",
       "//chrome/browser/ui:tab_ui_helper",

@@ -7,7 +7,7 @@ import './appearance_page_test-chromium.js'
 
 import {sendWithPromise} from 'chrome://resources/js/cr.js'
 import type {SettingsToggleButtonElement} from 'chrome://settings/settings.js'
-import {loadTimeData} from 'chrome://settings/settings.js'
+import {loadTimeData, PrefService} from 'chrome://settings/settings.js'
 import {assertEquals, assertFalse, assertTrue} from 'chrome://webui-test/chai_assert.js'
 import {eventToPromise, microtasksFinished} from 'chrome://webui-test/test_util.js'
 
@@ -43,6 +43,7 @@ suite('BraveAppearancePage', () => {
       !!glass.shadowRoot.querySelector('settings-toggle-button'))
     assertFalse(!!glass.shadowRoot.querySelector('cr-slider'))
 
+    await PrefService.getInstance().whenInitialized()
     const enabled = glass.shadowRoot.querySelector(
       'settings-toggle-button') as SettingsToggleButtonElement
     enabled.click()

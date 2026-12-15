@@ -5,6 +5,7 @@ include_rules = [
   "+brave/components/ntp_background_images/common",
   "+brave/components/brave_ads/core/browser/service",
   "+brave/components/email_aliases",
+  "+brave/components/liquid_glass/common",
   "+brave/components/version_info",
   "+brave/components/sync/service",
   "+brave/components/sync_device_info",
