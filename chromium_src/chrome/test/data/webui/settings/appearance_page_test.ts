@@ -7,7 +7,7 @@ import './appearance_page_test-chromium.js'
 
 import {sendWithPromise} from 'chrome://resources/js/cr.js'
 import type {SettingsToggleButtonElement} from 'chrome://settings/settings.js'
-import {PrefService} from 'chrome://settings/settings.js'
+import {loadTimeData, PrefService} from 'chrome://settings/settings.js'
 import {assertEquals, assertFalse, assertTrue} from 'chrome://webui-test/chai_assert.js'
 import {eventToPromise, microtasksFinished} from 'chrome://webui-test/test_util.js'
 
@@ -24,6 +24,35 @@ suite('BraveAppearancePage', () => {
     assertTrue(
       !!page.shadowRoot.querySelector('settings-brave-appearance-toolbar'))
     assertFalse(!!page.shadowRoot.querySelector('#ctrlTabMru'))
+  })
+
+  test('Liquid Glass controls and exclusions', async () => {
+    loadTimeData.overrideValues({isLiquidGlassNativeSupported: true})
+    document.body.replaceChildren()
+    const page = document.createElement('settings-appearance-page')
+    document.body.appendChild(page)
+    await microtasksFinished()
+
+    const section = page.shadowRoot.querySelector(
+      'settings-brave-appearance-liquid-glass')
+    assertTrue(!!section)
+    const glass = section as HTMLElement & {
+      shadowRoot: ShadowRoot,
+    }
+    assertTrue(
+      !!glass.shadowRoot.querySelector('settings-toggle-button'))
+    assertFalse(!!glass.shadowRoot.querySelector('cr-slider'))
+
+    await PrefService.getInstance().whenInitialized()
+    const enabled = glass.shadowRoot.querySelector(
+      'settings-toggle-button') as SettingsToggleButtonElement
+    enabled.click()
+    await microtasksFinished()
+    assertTrue(!!glass.shadowRoot.querySelector('cr-slider'))
+
+    const input =
+      glass.shadowRoot.querySelector<HTMLInputElement>('cr-input')
+    assertTrue(!!input)
   })
 
   test('night mode toggle sits below the theme row', async () => {

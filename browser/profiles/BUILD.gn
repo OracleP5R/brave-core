@@ -55,6 +55,7 @@ source_set("profiles") {
     "//brave/components/content_settings/core/common",
     "//brave/components/de_amp/browser",
     "//brave/components/de_amp/common",
+    "//brave/components/liquid_glass/common",
     "//brave/components/local_ai/buildflags",
     "//brave/components/ntp_background_images/common",
     "//brave/components/playlist/core/common/buildflags",
@@ -76,6 +77,7 @@ source_set("profiles") {
     "//net",
     "//third_party/widevine/cdm:buildflags",
     "//ui/gfx",
+    "//ui/native_theme",
   ]
 
   if (enable_ai_chat) {

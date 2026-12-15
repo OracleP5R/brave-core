@@ -19,6 +19,7 @@
 #include "brave/components/brave_shields/core/common/features.h"
 #include "brave/components/brave_vpn/common/buildflags/buildflags.h"
 #include "brave/components/cosmetic_filters/renderer/cosmetic_filters_js_render_frame_observer.h"
+#include "brave/components/liquid_glass/renderer/liquid_glass_render_frame_observer.h"
 #include "brave/components/misc_metrics/renderer/web3_metrics_render_frame_observer.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "brave/components/psst/buildflags/buildflags.h"
@@ -29,6 +30,7 @@
 #include "brave/components/web_discovery/buildflags/buildflags.h"
 #include "brave/renderer/brave_render_frame_observer.h"
 #include "brave/renderer/brave_render_thread_observer.h"
+#include "build/build_config.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/renderer/chrome_render_thread_observer.h"
 #include "chrome/renderer/process_state.h"
@@ -214,6 +216,12 @@ void BraveContentRendererClient::RenderFrameCreated(
       render_frame, std::make_unique<Web3MetricsDelegate>());
 
   new script_injector::ScriptInjectorRenderFrameObserver(render_frame);
+
+#if !BUILDFLAG(IS_ANDROID)
+  if (render_frame->IsMainFrame()) {
+    new liquid_glass::LiquidGlassRenderFrameObserver(render_frame);
+  }
+#endif
 
   if (brave_search::IsDefaultAPIEnabled()) {
     new brave_search::BraveSearchRenderFrameObserver(

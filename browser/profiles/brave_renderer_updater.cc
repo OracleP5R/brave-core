@@ -13,6 +13,8 @@
 #include "brave/components/constants/pref_names.h"
 #include "brave/components/de_amp/browser/de_amp_util.h"
 #include "brave/components/de_amp/common/pref_names.h"
+#include "brave/components/liquid_glass/common/liquid_glass_settings.h"
+#include "brave/components/liquid_glass/common/native_support.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
@@ -20,6 +22,7 @@
 #include "extensions/buildflags/buildflags.h"
 #include "ipc/ipc_channel_proxy.h"
 #include "third_party/widevine/cdm/buildflags.h"
+#include "ui/native_theme/native_theme.h"
 
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
@@ -92,6 +95,12 @@ BraveRendererUpdater::BraveRendererUpdater(
       de_amp::kDeAmpPrefEnabled,
       base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
                           base::Unretained(this)));
+  for (const auto& pref_name : liquid_glass::GetPrefNamesForObservation()) {
+    pref_change_registrar_.Add(
+        pref_name,
+        base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
+                            base::Unretained(this)));
+  }
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
   pref_change_registrar_.Add(
       brave_wallet::kBraveWalletKeyrings,
@@ -115,6 +124,9 @@ BraveRendererUpdater::BraveRendererUpdater(
       base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
                           base::Unretained(this)));
 #endif  // BUILDFLAG(ENABLE_PLAYLIST)
+
+  // OS accessibility changes can disable the effect without a pref change.
+  theme_observation_.Observe(ui::NativeTheme::GetInstanceForNativeUi());
 }
 
 BraveRendererUpdater::~BraveRendererUpdater() = default;
@@ -191,6 +203,10 @@ bool BraveRendererUpdater::CheckActiveWallet() {
   return changed;
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_WALLET)
+
+void BraveRendererUpdater::OnNativeThemeUpdated(ui::NativeTheme*) {
+  UpdateAllRenderers();
+}
 
 void BraveRendererUpdater::UpdateAllRenderers() {
   auto renderer_configurations = GetRendererConfigurations();
@@ -305,6 +321,21 @@ void BraveRendererUpdater::UpdateRenderer(
   params->de_amp_enabled = de_amp_enabled;
   params->widevine_enabled = widevine_enabled;
   params->playlist_enabled = playlist_enabled;
+
+  const liquid_glass::Settings liquid_glass_settings =
+      liquid_glass::LoadSettings(*pref_service);
+  params->liquid_glass_enabled =
+      liquid_glass_settings.enabled &&
+      liquid_glass::IsNativeBackdropSupported() &&
+      !liquid_glass::PrefersReducedTransparency();
+  // Auto adaptation emits light/dark media queries and ignores dark_colors;
+  // with it off, dark_colors is false and the fixed light tint is used.
+  params->liquid_glass_style_sheet = liquid_glass::BuildStyleSheet(
+      liquid_glass_settings,
+      liquid_glass_settings.auto_color_scheme &&
+          liquid_glass::PrefersDarkColors());
+  params->liquid_glass_excluded_sites =
+      liquid_glass_settings.excluded_sites;
 
   (*renderer_configuration)->SetConfiguration(std::move(params));
 }

@@ -32,6 +32,7 @@
 #include "brave/components/containers/buildflags/buildflags.h"
 #include "brave/components/email_aliases/buildflags/buildflags.h"
 #include "brave/components/extension_malware_blocklist/common/features.h"
+#include "brave/components/liquid_glass/common/native_support.h"
 #include "brave/components/local_ai/buildflags/buildflags.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "brave/components/psst/buildflags/buildflags.h"
@@ -1431,6 +1432,9 @@ void BraveAddLocalizedStrings(content::WebUIDataSource* html_source,
 
   html_source->AddBoolean("isMediaRouterEnabled",
                           media_router::MediaRouterEnabled(profile));
+
+  html_source->AddBoolean("isLiquidGlassNativeSupported",
+                          liquid_glass::IsNativeBackdropSupported());
 
   html_source->AddBoolean(
       "isHttpsByDefaultEnabled",

@@ -644,6 +644,10 @@ source_set("ui") {
       "views/frame/brave_tab_strip_region_view.h",
       "views/frame/brave_window_frame_graphic.cc",
       "views/frame/brave_window_frame_graphic.h",
+      "views/liquid_glass/liquid_glass_browser_controller.cc",
+      "views/liquid_glass/liquid_glass_browser_controller.h",
+      "views/liquid_glass/liquid_glass_native_backdrop.cc",
+      "views/liquid_glass/liquid_glass_native_backdrop.h",
       "views/tabs/brave_browser_tab_strip_controller.cc",
       "views/tabs/brave_browser_tab_strip_controller.h",
       "views/tabs/brave_tab.cc",
@@ -763,11 +767,25 @@ source_set("ui") {
       deps += [ "//brave/browser/ui/views/renderer_context_menu" ]
     }
 
+    deps += [
+      "//ui/compositor",
+      "//ui/native_theme",
+      "//ui/views",
+    ]
+
+    if (use_aura) {
+      deps += [ "//ui/aura" ]
+    }
+
     if (is_win) {
       sources += [
         "views/frame/brave_browser_frame_view_win.cc",
         "views/frame/brave_browser_frame_view_win.h",
+        "views/liquid_glass/liquid_glass_native_backdrop_win.cc",
+        "views/liquid_glass/liquid_glass_native_backdrop_win.h",
       ]
+
+      libs = [ "dwmapi.lib" ]
 
       deps += [
         "//chrome/browser/ui/views/frame:browser_caption_button_container_win",
@@ -801,9 +819,12 @@ source_set("ui") {
         "views/frame/brave_browser_frame_view_mac.mm",
         "views/frame/brave_browser_native_widget_mac.h",
         "views/frame/brave_browser_native_widget_mac.mm",
+        "views/liquid_glass/liquid_glass_native_backdrop_mac.h",
+        "views/liquid_glass/liquid_glass_native_backdrop_mac.mm",
       ]
 
       deps += [ "//chrome/browser/ui/cocoa" ]
+      frameworks = [ "AppKit.framework" ]
     }
   }
 
@@ -1154,6 +1175,7 @@ source_set("ui") {
       "//brave/components/brave_welcome/common",
       "//brave/components/brave_welcome_ui:generated_resources",
       "//brave/components/commands/common",
+      "//brave/components/liquid_glass/common",
       "//brave/components/version_info",
       "//chrome/app:branded_strings",
       "//chrome/browser/ui:tab_ui_helper",

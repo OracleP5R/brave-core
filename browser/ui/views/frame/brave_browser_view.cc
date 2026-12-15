@@ -38,6 +38,7 @@
 #include "brave/browser/ui/views/frame/tab_strip_placement_coordinator.h"
 #include "brave/browser/ui/views/frame/vertical_tabs/vertical_tab_strip_container_view.h"
 #include "brave/browser/ui/views/frame/vertical_tabs/vertical_tab_strip_region_view.h"
+#include "brave/browser/ui/views/liquid_glass/liquid_glass_browser_controller.h"
 #include "brave/browser/ui/views/location_bar/brave_location_bar_view.h"
 #include "brave/browser/ui/views/sidebar/sidebar_container_view.h"
 #include "brave/browser/ui/views/toolbar/bookmark_button.h"
@@ -416,6 +417,7 @@ void BraveBrowserView::UpdateSideBarHorizontalAlignment() {
 }
 
 BraveBrowserView::~BraveBrowserView() {
+  liquid_glass_controller_.reset();
   // Destroying delegate view to clear vertical tab state. See its dtor.
   if (vertical_tab_strip_container_view_) {
     auto container_view = RemoveChildViewT(vertical_tab_strip_container_view_);
@@ -564,6 +566,10 @@ void BraveBrowserView::OnFocusModeToggled(bool enabled) {
 void BraveBrowserView::AddedToWidget() {
   BrowserView::AddedToWidget();
 
+  liquid_glass_controller_ =
+      std::make_unique<liquid_glass::LiquidGlassBrowserController>(
+          this, browser()->GetProfile()->GetPrefs(), GetWidget());
+
   browser_window_mouse_event_handler_ =
       std::make_unique<BrowserWindowMouseEventHandler>(this);
 
@@ -588,6 +594,7 @@ void BraveBrowserView::AddedToWidget() {
 }
 
 void BraveBrowserView::RemovedFromWidget() {
+  liquid_glass_controller_.reset();
   focus_mode_observation_.Reset();
   BrowserView::RemovedFromWidget();
 }
@@ -890,6 +897,9 @@ void BraveBrowserView::OnActiveTabChanged(content::WebContents* old_contents,
       IsTabChangeInSplitView(old_contents, new_contents);
 
   BrowserView::OnActiveTabChanged(old_contents, new_contents, index, reason);
+  if (liquid_glass_controller_) {
+    liquid_glass_controller_->OnActiveTabChanged();
+  }
 
   ObserveBookmarkTabHelper(new_contents);
   active_tab_will_discard_contents_subscription_ = {};

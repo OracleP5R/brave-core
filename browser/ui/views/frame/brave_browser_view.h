@@ -55,6 +55,10 @@ namespace sidebar {
 class SidebarBrowserTest;
 }  // namespace sidebar
 
+namespace liquid_glass {
+class LiquidGlassBrowserController;
+}  // namespace liquid_glass
+
 namespace views {
 class Widget;
 }  // namespace views
@@ -344,6 +348,8 @@ class BraveBrowserView : public BrowserView,
 
   std::unique_ptr<BrowserWindowMouseEventHandler>
       browser_window_mouse_event_handler_;
+  std::unique_ptr<liquid_glass::LiquidGlassBrowserController>
+      liquid_glass_controller_;
 
   PrefChangeRegistrar pref_change_registrar_;
   BooleanPrefMember compact_horizontal_tabs_;

@@ -4,8 +4,11 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 #include "base/files/file_path.h"
+#include "base/values.h"
 #include "brave/browser/ui/bookmark/bookmark_helper.h"
 #include "brave/components/constants/pref_names.h"
+#include "brave/components/liquid_glass/common/liquid_glass_settings.h"
+#include "brave/components/liquid_glass/common/pref_names.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/prefs/browser_prefs.h"
 #include "chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.h"
@@ -141,6 +144,38 @@ TEST_F(BraveBrowserPrefsTest, MRUCycling_Disabled_Migrates) {
 
   EXPECT_FALSE(prefs_.GetBoolean(prefs::kCtrlTabMru));
   EXPECT_TRUE(prefs_.FindPreference(kMRUCyclingEnabled)->IsDefaultValue());
+}
+
+// Liquid Glass prefs must be registered by the real profile-pref path and
+// survive a round trip through PrefService (not just a local test registry).
+TEST_F(BraveBrowserPrefsTest, LiquidGlassPrefsRegisteredAndPersisted) {
+  const auto defaults = liquid_glass::LoadSettings(prefs_);
+  EXPECT_FALSE(defaults.enabled);
+  EXPECT_EQ(liquid_glass::kDefaultOpacity, defaults.opacity);
+  EXPECT_EQ(liquid_glass::kDefaultBlur, defaults.blur);
+  EXPECT_EQ(liquid_glass::Material::kSystem, defaults.material);
+  EXPECT_TRUE(defaults.auto_color_scheme);
+  EXPECT_TRUE(defaults.excluded_sites.empty());
+
+  prefs_.SetBoolean(liquid_glass::prefs::kEnabled, true);
+  prefs_.SetInteger(liquid_glass::prefs::kOpacity, 42);
+  prefs_.SetInteger(liquid_glass::prefs::kBlur, 88);
+  prefs_.SetInteger(liquid_glass::prefs::kMaterial,
+                    static_cast<int>(liquid_glass::Material::kAcrylic));
+  prefs_.SetBoolean(liquid_glass::prefs::kAutoColorScheme, false);
+  base::ListValue sites;
+  sites.Append("example.com");
+  prefs_.SetUserPrefValue(liquid_glass::prefs::kExcludedSites,
+                          base::Value(std::move(sites)));
+
+  const auto updated = liquid_glass::LoadSettings(prefs_);
+  EXPECT_TRUE(updated.enabled);
+  EXPECT_EQ(42, updated.opacity);
+  EXPECT_EQ(88, updated.blur);
+  EXPECT_EQ(liquid_glass::Material::kAcrylic, updated.material);
+  EXPECT_FALSE(updated.auto_color_scheme);
+  ASSERT_EQ(1u, updated.excluded_sites.size());
+  EXPECT_EQ("example.com", updated.excluded_sites[0]);
 }
 
 }  // namespace

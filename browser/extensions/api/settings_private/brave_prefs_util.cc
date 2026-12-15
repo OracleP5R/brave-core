@@ -22,6 +22,7 @@
 #include "brave/components/debounce/core/common/pref_names.h"
 #include "brave/components/decentralized_dns/core/pref_names.h"
 #include "brave/components/email_aliases/buildflags/buildflags.h"
+#include "brave/components/liquid_glass/common/pref_names.h"
 #include "brave/components/local_ai/buildflags/buildflags.h"
 #include "brave/components/ntp_background_images/common/pref_names.h"
 #include "brave/components/omnibox/browser/brave_omnibox_prefs.h"
@@ -281,6 +282,18 @@ const PrefsUtil::TypedPrefMap& BravePrefsUtil::GetAllowlistedKeys() {
       settings_api::PrefType::kBoolean;
   (*s_brave_allowlist)[kBraveSubtleAppMenuLogo] =
       settings_api::PrefType::kBoolean;
+  (*s_brave_allowlist)[liquid_glass::prefs::kEnabled] =
+      settings_api::PrefType::kBoolean;
+  (*s_brave_allowlist)[liquid_glass::prefs::kOpacity] =
+      settings_api::PrefType::kNumber;
+  (*s_brave_allowlist)[liquid_glass::prefs::kBlur] =
+      settings_api::PrefType::kNumber;
+  (*s_brave_allowlist)[liquid_glass::prefs::kMaterial] =
+      settings_api::PrefType::kNumber;
+  (*s_brave_allowlist)[liquid_glass::prefs::kAutoColorScheme] =
+      settings_api::PrefType::kBoolean;
+  (*s_brave_allowlist)[liquid_glass::prefs::kExcludedSites] =
+      settings_api::PrefType::kList;
 
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
   // Brave Wallet pref

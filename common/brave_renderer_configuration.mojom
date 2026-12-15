@@ -24,6 +24,12 @@ struct DynamicParams {
   bool de_amp_enabled = true;
   bool widevine_enabled = false;
   bool playlist_enabled = false;
+
+  // Browser-controlled Liquid Glass stylesheet and site exclusions. Sent only
+  // to renderer processes; websites cannot write these preferences.
+  bool liquid_glass_enabled = false;
+  string liquid_glass_style_sheet;
+  array<string> liquid_glass_excluded_sites;
 };
 
 // Configures the renderer.
