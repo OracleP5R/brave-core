@@ -105,6 +105,23 @@ updated Universal C Runtime with the pinned SDK. The installer uses dummy
 service keys and is not signed: use it for local testing only, not
 distribution.
 
+### GitHub Actions installer artifact
+
+`.github/workflows/build-windows-installer.yml` builds the same unsigned
+installer non-interactively and uploads `brave_installer.exe` as a downloadable
+Actions artifact. Dispatch it manually from the Actions tab, choose the runner
+label, ref, build configuration, and artifact retention, then download the
+installer from the run's **Artifacts** section.
+
+A full Chromium checkout needs about 100 GB of NTFS disk space. Standard
+GitHub-hosted Windows runners have only 14 GB SSD, so the workflow preflights
+and fails early there; use a self-hosted or larger Windows runner with Visual
+Studio 2026 and enough disk. The `windows-2025-vs2026` hosted image includes VS
+2026 but ships SDK `10.0.26100.0`; the workflow installs the pinned
+`10.0.28000.2270` SDK, Node.js 26 and pnpm, writes dummy `.env` keys, runs
+`pnpm run init` and `pnpm run create_dist Release --skip_signing`, and uploads
+the result. The artifact is unsigned and uses placeholder keys.
+
 ## Clone and initialize
 
 Once you have the prerequisites installed, you can get the code and initialize
