@@ -7,6 +7,7 @@
 
 #include <utility>
 
+#include "brave/components/liquid_glass/renderer/liquid_glass_renderer_config.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 
 namespace {
@@ -61,6 +62,9 @@ void BraveRenderThreadObserver::SetInitialConfiguration(
 
 void BraveRenderThreadObserver::SetConfiguration(
     brave::mojom::DynamicParamsPtr params) {
+  liquid_glass::LiquidGlassRendererConfig::Get().Set(
+      params->liquid_glass_enabled, params->liquid_glass_style_sheet,
+      params->liquid_glass_excluded_sites);
   *GetDynamicConfigParams() = std::move(*params);
 }
 

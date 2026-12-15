@@ -1,0 +1,113 @@
+<!-- This file will be converted into liquid_glass.html.js using //tools/grit/preprocess_if_expr -->
+<style include="cr-shared-style settings-shared md-select">
+  .liquid-glass-slider {
+    width: 220px;
+  }
+  .liquid-glass-site-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .liquid-glass-site-row {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+  }
+  .liquid-glass-note {
+    color: var(--cr-secondary-text-color);
+    padding: 8px 0;
+  }
+</style>
+
+<settings-section
+  id="liquidGlass"
+  page-title="$i18n{appearanceSettingsLiquidGlassSection}">
+  <settings-toggle-button
+    id="liquidGlassEnabled"
+    class="cr-row first"
+    pref-key="brave.liquid_glass.enabled"
+    label="$i18n{appearanceSettingsLiquidGlassEnabled}"
+    sub-label="$i18n{appearanceSettingsLiquidGlassEnabledSubLabel}">
+  </settings-toggle-button>
+
+  <template is="dom-if" if="[[!isLiquidGlassNativeSupported_]]">
+    <div class="liquid-glass-note cr-row">
+      $i18n{appearanceSettingsLiquidGlassUnsupported}
+    </div>
+  </template>
+
+  <template is="dom-if"
+      if="[[shouldShowControls_(enabledPref_.value, isLiquidGlassNativeSupported_)]]">
+    <div class="cr-row settings-box">
+      <div class="flex">
+        <div class="label">$i18n{appearanceSettingsLiquidGlassOpacity}</div>
+      </div>
+      <cr-slider
+        class="liquid-glass-slider"
+        value="[[opacityValue_]]"
+        min="10"
+        max="95"
+        on-cr-slider-value-changed="onOpacityChanged_">
+      </cr-slider>
+    </div>
+
+    <div class="cr-row settings-box">
+      <div class="flex">
+        <div class="label">$i18n{appearanceSettingsLiquidGlassBlur}</div>
+      </div>
+      <cr-slider
+        class="liquid-glass-slider"
+        value="[[blurValue_]]"
+        min="0"
+        max="100"
+        on-cr-slider-value-changed="onBlurChanged_">
+      </cr-slider>
+    </div>
+
+    <div class="cr-row settings-box">
+      <div class="flex">
+        <div class="label">$i18n{appearanceSettingsLiquidGlassMaterial}</div>
+      </div>
+      <settings-dropdown-menu
+        pref-key="brave.liquid_glass.material"
+        menu-options="[[materialOptions_]]">
+      </settings-dropdown-menu>
+    </div>
+
+    <settings-toggle-button
+      class="cr-row"
+      pref-key="brave.liquid_glass.auto_color_scheme"
+      label="$i18n{appearanceSettingsLiquidGlassAutoColorScheme}">
+    </settings-toggle-button>
+
+    <div class="cr-row settings-box">
+      <div class="flex">
+        <div class="label">
+          $i18n{appearanceSettingsLiquidGlassExcludedSites}
+        </div>
+        <div class="secondary">
+          $i18n{appearanceSettingsLiquidGlassExcludedSitesSubLabel}
+        </div>
+      </div>
+    </div>
+    <div class="cr-row settings-box">
+      <cr-input
+        id="siteInput"
+        value="{{newSite_}}"
+        placeholder="$i18n{appearanceSettingsLiquidGlassSitePlaceholder}">
+      </cr-input>
+      <cr-button on-click="onAddSiteClick_">
+        $i18n{appearanceSettingsLiquidGlassAddSite}
+      </cr-button>
+    </div>
+    <div class="liquid-glass-site-list">
+      <template is="dom-repeat" items="[[excludedSites_]]">
+        <div class="liquid-glass-site-row cr-row">
+          <span>[[item]]</span>
+          <cr-button on-click="onRemoveSiteClick_">
+            $i18n{appearanceSettingsLiquidGlassRemoveSite}
+          </cr-button>
+        </div>
+      </template>
+    </div>
+  </template>
+</settings-section>

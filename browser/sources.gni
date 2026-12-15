@@ -198,6 +198,7 @@ brave_chrome_browser_deps = [
   "//brave/components/commander/common/buildflags",
   "//brave/components/constants",
   "//brave/components/containers/buildflags",
+  "//brave/components/liquid_glass/common",
   "//brave/components/cosmetic_filters/browser",
   "//brave/components/cosmetic_filters/common:mojom",
   "//brave/components/de_amp/browser",

@@ -97,6 +97,69 @@
   <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_TOOLBAR_SECTION" desc="The label for section containing settings related to toolbar">
     Toolbar
   </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_SECTION" desc="The label for the experimental Liquid Glass website backgrounds section">
+    Liquid Glass
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ENABLED" desc="Toggle for enabling native translucent website backgrounds">
+    Enable Liquid Glass website backgrounds
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ENABLED_SUBLABEL" desc="Description of the experimental Liquid Glass feature">
+    Show the desktop through translucent website backgrounds using native window materials. Experimental.
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_UNSUPPORTED" desc="Shown when the operating system cannot provide native desktop materials">
+    Native desktop materials are not available on this platform. Website rendering stays unchanged.
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY" desc="Label for the glass opacity slider">
+    Glass opacity
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY_MIN" desc="Minimum label for the glass opacity slider">
+    Clear
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY_MAX" desc="Maximum label for the glass opacity slider">
+    Solid
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR" desc="Label for the background blur slider">
+    Background blur
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR_MIN" desc="Minimum label for the background blur slider">
+    Off
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR_MAX" desc="Maximum label for the background blur slider">
+    Strong
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL" desc="Label for the native material dropdown">
+    Material
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_SYSTEM" desc="Platform default material option">
+    System default
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_MICA" desc="Mica material option">
+    Mica
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_ACRYLIC" desc="Acrylic material option">
+    Acrylic
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_TINTED" desc="Tinted material option">
+    Tinted
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_AUTO_COLOR_SCHEME" desc="Toggle for adapting the tint to light and dark mode">
+    Adapt to light and dark mode
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_EXCLUDED_SITES" desc="Label for the website exclusion list">
+    Excluded websites
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_EXCLUDED_SITES_SUBLABEL" desc="Description of the website exclusion list">
+    These websites keep their normal opaque background. Subdomains are included.
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_SITE_PLACEHOLDER" desc="Placeholder for adding an excluded website">
+    example.com
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ADD_SITE" desc="Button for adding an excluded website">
+    Add
+  </message>
+  <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_REMOVE_SITE" desc="Button for removing an excluded website">
+    Remove
+  </message>
   <message name="IDS_SETTINGS_APPEARANCE_SETTINGS_TABS_SECTION" desc="The label for section containing settings related to tabs">
     Tabs
   </message>

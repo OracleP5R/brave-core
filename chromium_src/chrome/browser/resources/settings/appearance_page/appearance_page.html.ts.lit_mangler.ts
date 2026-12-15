@@ -120,7 +120,9 @@ mangle((root) => {
   }
   section.insertAdjacentHTML(
     'beforeend',
-    '<settings-brave-appearance-toolbar></settings-brave-appearance-toolbar>')
+    `<settings-brave-appearance-toolbar></settings-brave-appearance-toolbar>
+     <settings-brave-appearance-liquid-glass>
+     </settings-brave-appearance-liquid-glass>`)
 })
 
 // Remove the home page options (radio group for NTP vs custom URL). It's

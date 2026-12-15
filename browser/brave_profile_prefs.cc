@@ -46,6 +46,7 @@
 #include "brave/components/email_aliases/buildflags/buildflags.h"
 #include "brave/components/global_privacy_control/pref_names.h"
 #include "brave/components/ipfs/ipfs_prefs.h"
+#include "brave/components/liquid_glass/common/liquid_glass_prefs.h"
 #include "brave/components/local_ai/buildflags/buildflags.h"
 #include "brave/components/ntp_background_images/browser/view_counter_service.h"
 #include "brave/components/ntp_background_images/buildflags/buildflags.h"
@@ -443,6 +444,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kShowScreenshotButton, false);
   registry->RegisterBooleanPref(kLocationBarIsWide, false);
   registry->RegisterBooleanPref(kTabMuteIndicatorNotClickable, false);
+
+  liquid_glass::RegisterProfilePrefs(registry);
 
   brave_sync::Prefs::RegisterProfilePrefs(registry);
 

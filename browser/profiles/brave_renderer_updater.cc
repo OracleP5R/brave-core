@@ -12,6 +12,8 @@
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/constants/pref_names.h"
 #include "brave/components/de_amp/browser/de_amp_util.h"
+#include "brave/components/liquid_glass/common/liquid_glass_settings.h"
+#include "brave/components/liquid_glass/common/native_support.h"
 #include "brave/components/de_amp/common/pref_names.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "chrome/browser/profiles/profile.h"
@@ -92,6 +94,12 @@ BraveRendererUpdater::BraveRendererUpdater(
       de_amp::kDeAmpPrefEnabled,
       base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
                           base::Unretained(this)));
+  for (const auto& pref_name : liquid_glass::GetPrefNamesForObservation()) {
+    pref_change_registrar_.Add(
+        pref_name,
+        base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
+                            base::Unretained(this)));
+  }
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
   pref_change_registrar_.Add(
       brave_wallet::kBraveWalletKeyrings,
@@ -305,6 +313,19 @@ void BraveRendererUpdater::UpdateRenderer(
   params->de_amp_enabled = de_amp_enabled;
   params->widevine_enabled = widevine_enabled;
   params->playlist_enabled = playlist_enabled;
+
+  const liquid_glass::Settings liquid_glass_settings =
+      liquid_glass::LoadSettings(*pref_service);
+  params->liquid_glass_enabled =
+      liquid_glass_settings.enabled &&
+      liquid_glass::IsNativeBackdropSupported() &&
+      !liquid_glass::PrefersReducedTransparency();
+  params->liquid_glass_style_sheet = liquid_glass::BuildStyleSheet(
+      liquid_glass_settings,
+      liquid_glass_settings.auto_color_scheme &&
+          liquid_glass::PrefersDarkColors());
+  params->liquid_glass_excluded_sites =
+      liquid_glass_settings.excluded_sites;
 
   (*renderer_configuration)->SetConfiguration(std::move(params));
 }

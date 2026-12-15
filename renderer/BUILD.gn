@@ -23,6 +23,8 @@ source_set("renderer") {
     "//brave/components/brave_search/renderer",
     "//brave/components/brave_shields/core/common",
     "//brave/components/cosmetic_filters/renderer",
+    "//brave/components/liquid_glass/common",
+    "//brave/components/liquid_glass/renderer",
     "//v8",
   ]
 

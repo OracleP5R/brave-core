@@ -56,6 +56,7 @@ source_set("profiles") {
     "//brave/components/de_amp/browser",
     "//brave/components/de_amp/common",
     "//brave/components/local_ai/buildflags",
+    "//brave/components/liquid_glass/common",
     "//brave/components/ntp_background_images/common",
     "//brave/components/playlist/core/common/buildflags",
     "//brave/components/request_otr/common/buildflags",

@@ -1,0 +1,34 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+source_set("renderer") {
+  sources = [
+    "liquid_glass_render_frame_observer.cc",
+    "liquid_glass_render_frame_observer.h",
+    "liquid_glass_renderer_config.cc",
+    "liquid_glass_renderer_config.h",
+  ]
+
+  deps = [
+    "//base",
+    "//brave/components/liquid_glass/common",
+    "//content/public/renderer",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public:blink_headers",
+    "//ui/base",
+    "//url",
+  ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+  sources = [ "liquid_glass_renderer_config_unittest.cc" ]
+
+  deps = [
+    ":renderer",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}

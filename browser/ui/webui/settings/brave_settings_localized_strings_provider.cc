@@ -32,6 +32,7 @@
 #include "brave/components/containers/buildflags/buildflags.h"
 #include "brave/components/email_aliases/buildflags/buildflags.h"
 #include "brave/components/extension_malware_blocklist/common/features.h"
+#include "brave/components/liquid_glass/common/native_support.h"
 #include "brave/components/local_ai/buildflags/buildflags.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
 #include "brave/components/psst/buildflags/buildflags.h"
@@ -392,6 +393,48 @@ void BraveAddCommonStrings(content::WebUIDataSource* html_source,
        IDS_SETTINGS_APPEARANCE_SETTINGS_SIDEBAR_DISABLED_DESC},
       {"contentSettingsContentSection",
        IDS_SETTINGS_APPEARANCE_SETTINGS_CONTENT_SECTION},
+      {"appearanceSettingsLiquidGlassSection",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_SECTION},
+      {"appearanceSettingsLiquidGlassEnabled",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ENABLED},
+      {"appearanceSettingsLiquidGlassEnabledSubLabel",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ENABLED_SUBLABEL},
+      {"appearanceSettingsLiquidGlassUnsupported",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_UNSUPPORTED},
+      {"appearanceSettingsLiquidGlassOpacity",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY},
+      {"appearanceSettingsLiquidGlassOpacityMin",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY_MIN},
+      {"appearanceSettingsLiquidGlassOpacityMax",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_OPACITY_MAX},
+      {"appearanceSettingsLiquidGlassBlur",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR},
+      {"appearanceSettingsLiquidGlassBlurMin",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR_MIN},
+      {"appearanceSettingsLiquidGlassBlurMax",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_BLUR_MAX},
+      {"appearanceSettingsLiquidGlassMaterial",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL},
+      {"appearanceSettingsLiquidGlassMaterialSystem",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_SYSTEM},
+      {"appearanceSettingsLiquidGlassMaterialMica",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_MICA},
+      {"appearanceSettingsLiquidGlassMaterialAcrylic",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_ACRYLIC},
+      {"appearanceSettingsLiquidGlassMaterialTinted",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_TINTED},
+      {"appearanceSettingsLiquidGlassAutoColorScheme",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_AUTO_COLOR_SCHEME},
+      {"appearanceSettingsLiquidGlassExcludedSites",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_EXCLUDED_SITES},
+      {"appearanceSettingsLiquidGlassExcludedSitesSubLabel",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_EXCLUDED_SITES_SUBLABEL},
+      {"appearanceSettingsLiquidGlassSitePlaceholder",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_SITE_PLACEHOLDER},
+      {"appearanceSettingsLiquidGlassAddSite",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_ADD_SITE},
+      {"appearanceSettingsLiquidGlassRemoveSite",
+       IDS_SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_REMOVE_SITE},
 #endif  // defined(TOOLKIT_VIEWS)
 #if BUILDFLAG(ENABLE_BRAVE_VPN)
       {"showBraveVPNButton", IDS_SETTINGS_SHOW_VPN_BUTTON},
@@ -1222,6 +1265,9 @@ void BraveAddCommonStrings(content::WebUIDataSource* html_source,
 #else
   html_source->AddBoolean("isHistoryEmbeddingsFeatureEnabled", false);
 #endif  // BUILDFLAG(ENABLE_LOCAL_AI)
+
+  html_source->AddBoolean("isLiquidGlassNativeSupported",
+                          liquid_glass::IsNativeBackdropSupported());
 
   html_source->AddString("braveLeoAssistantTabOrganizationDesc",
                          l10n_util::GetStringFUTF16(

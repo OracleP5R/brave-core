@@ -8,6 +8,7 @@
 #include <initializer_list>
 
 #include "brave/browser/brave_browser_features.h"
+#include "brave/components/liquid_glass/common/liquid_glass_features.h"
 #include "brave/browser/net/features.h"
 #include "brave/browser/ui/brave_ui_features.h"
 #include "brave/browser/updater/buildflags.h"
@@ -1769,6 +1770,15 @@ constexpr flags_ui::FeatureEntry::Choice kVerticalTabMigrationChoices[] = {
           "corners, padding, and a drop shadow by default",                    \
           kOsWin | kOsLinux | kOsMac,                                          \
           FEATURE_VALUE_TYPE(features::kBraveRoundedCornersByDefault),         \
+      },                                                                       \
+      {                                                                        \
+          "brave-liquid-glass",                                               \
+          "Liquid Glass website backgrounds",                                  \
+          "Experimental native desktop materials behind translucent "        \
+          "website backgrounds. Requires the Appearance setting.",            \
+          kOsWin | kOsLinux | kOsMac,                                         \
+          FEATURE_VALUE_TYPE(                                                  \
+              liquid_glass::features::kBraveLiquidGlass),                      \
       },                                                                       \
       {                                                                        \
           "brave-override-sync-server-url",                                    \

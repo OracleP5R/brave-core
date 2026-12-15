@@ -1,0 +1,41 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+source_set("common") {
+  sources = [
+    "liquid_glass_features.cc",
+    "liquid_glass_features.h",
+    "liquid_glass_prefs.cc",
+    "liquid_glass_prefs.h",
+    "liquid_glass_settings.cc",
+    "liquid_glass_settings.h",
+    "native_support.cc",
+    "native_support.h",
+    "pref_names.h",
+  ]
+
+  deps = [
+    "//base",
+    "//components/prefs",
+    "//ui/base",
+    "//ui/native_theme",
+    "//url",
+  ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+  sources = [ "liquid_glass_settings_unittest.cc" ]
+
+  deps = [
+    ":common",
+    "//base",
+    "//base/test:test_support",
+    "//components/prefs:test_support",
+    "//components/sync_preferences:test_support",
+    "//testing/gtest",
+    "//url",
+  ]
+}
