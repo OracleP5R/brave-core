@@ -165,7 +165,6 @@ try {
   $env:LOCALAPPDATA = Join-Path $homeDir 'AppData\Local'
   $env:XDG_CACHE_HOME = Join-Path $homeDir '.cache'
   $env:npm_config_cache = Join-Path $homeDir 'npm-cache'
-  $env:npm_config_store_dir = Join-Path $homeDir 'pnpm-store'
   $env:PNPM_HOME = Join-Path $tools 'pnpm'
   $env:GIT_CONFIG_GLOBAL = Join-Path $homeDir '.gitconfig'
   $env:GIT_CONFIG_NOSYSTEM = '1'
@@ -196,6 +195,7 @@ try {
     & (Join-Path $nodeRoot 'npm.cmd') install --global --prefix $env:PNPM_HOME pnpm@11.28.11
     if ($LASTEXITCODE -ne 0) { throw 'Installing local pnpm failed.' }
   }
+  $env:npm_config_store_dir = Join-Path $homeDir 'pnpm-store'
   & $gitExe config --global core.autocrlf false
   & $gitExe config --global core.longpaths true
   & $gitExe config --global user.name 'Brave Builder'
@@ -205,9 +205,16 @@ try {
   [void][IO.Directory]::CreateDirectory($src)
   if (-not (Test-Path (Join-Path $brave '.git'))) {
     if (Test-Path -LiteralPath $brave) { throw 'The src\brave folder exists but is not a Git checkout. Inspect it before retrying.' }
-    & $gitExe clone https://github.com/OracleP5R/brave-core.git $brave
-    if ($LASTEXITCODE -ne 0) { throw 'Cloning brave-core failed.' }
+    Write-Host 'Cloning the current repository snapshot without full Git history.'
+    & $gitExe clone --depth 1 --single-branch https://github.com/OracleP5R/brave-core.git $brave
+    if ($LASTEXITCODE -ne 0) {
+      throw 'Cloning brave-core failed. Check your connection and retry. If src\brave remains, inspect it before removing or renaming it.'
+    }
   } else {
+    & $gitExe -C $brave rev-parse --verify HEAD 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      throw 'The existing src\brave checkout has no valid HEAD. Inspect it before removing or renaming it, then retry.'
+    }
     Write-Host 'Reusing existing brave-core checkout; it will not be updated automatically.'
   }
   $envFile = Join-Path $brave '.env'
