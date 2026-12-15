@@ -66,6 +66,8 @@ win_build_output/midl/google_update/*/*.c   text eol=crlf
 win_build_output/midl/google_update/*/*.h   text eol=crlf
 test/data/tor/tor_control/*_win/controlport   text eol=crlf
 script/build-installer-windows.cmd            text eol=crlf
+script/build-brave-portable.cmd               text eol=crlf
+script/cleanup-brave-portable.cmd             text eol=crlf
 script/build-installer-windows.ps1            text eol=lf
 
 # When vendoring deps via cargo vendor,

@@ -75,6 +75,38 @@ Follow the instructions for your platform:
 - [macOS](https://github.com/brave/brave-browser/wiki/macOS-Development-Environment)
 - [Windows](https://github.com/brave/brave-browser/wiki/Windows-Development-Environment)
 
+### Experimental local portable Windows builder
+
+Copy `script/build-brave-portable.cmd` and `script/cleanup-brave-portable.cmd`
+to a dedicated local NTFS folder without spaces, such as `C:\BravePortable`.
+Double-click the build script and approve UAC. It downloads local copies of
+Git, Node, Python and pnpm, then checks for and installs missing Visual Studio
+2026 C++/ATL/MFC components and Windows SDK 10.0.28000 with Debugging Tools.
+It enables Developer Mode and long paths if necessary. A Windows restart and
+rerun may be needed after toolchain installation. The first run requires at
+least 100 GB free; reruns can still need substantial additional disk space.
+
+The checkout, downloads, temp files, configured caches and unsigned test
+installer go in the folder. Existing downloads and build data are reused; the
+checkout is not automatically updated. Save the installer elsewhere before
+deleting the folder if you want to keep it.
+
+Before deleting the folder, run `cleanup-brave-portable.cmd` from that folder.
+It offers to restore recorded registry settings and to uninstall a newly
+created Visual Studio instance; it does not automatically remove a previously
+existing Visual Studio instance or shared SDK. It writes `cleanup-report.txt`
+listing recorded changes needing review and possible unknown traces. Copy the
+report elsewhere before deleting the folder. Do not delete a Visual Studio
+installation directory before uninstalling its instance.
+
+**Limitations:** These scripts have not been tested end to end on Windows.
+Visual Studio and SDK installers modify the host even when an install path is
+inside the build folder. Windows, toolchains, build tools and antivirus may
+write logs, caches or registry entries outside it; cleanup cannot identify all
+of them or guarantee a pristine host. It does not clean up the older
+non-portable builder's changes. A system toolchain may also be shared with
+other software. No Defender exclusion is added by the portable script.
+
 ### One-click Windows 10 installer build
 
 Double-click `script/build-installer-windows.cmd`, or run
