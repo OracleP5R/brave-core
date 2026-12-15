@@ -73,7 +73,7 @@ class BraveRendererUpdater : public KeyedService,
           renderer_configuration);
 
   // ui::NativeThemeObserver:
-  void OnNativeThemeUpdated(ui::NativeTheme* observed_theme) override;
+  void OnNativeThemeUpdated(ui::NativeTheme*) override;
 
   raw_ptr<Profile> profile_ = nullptr;
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)

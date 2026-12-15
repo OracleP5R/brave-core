@@ -70,6 +70,10 @@ void LiquidGlassBrowserController::Update() {
     return;
   }
 
+  // A destroyed WebContents can be replaced at the same address before its
+  // deferred cleanup runs. Drop stale observers before keying new ones.
+  EraseDestroyedObservers();
+
   settings_ = LoadSettings(*prefs_);
   const bool native_supported =
       IsNativeBackdropSupported() && native_backdrop_->IsSupported();
@@ -125,27 +129,25 @@ void LiquidGlassBrowserController::OnPreferenceChanged() {
   Update();
 }
 
-void LiquidGlassBrowserController::OnNativeThemeUpdated(
-    ui::NativeTheme* observed_theme) {
+void LiquidGlassBrowserController::OnNativeThemeUpdated(ui::NativeTheme*) {
   Update();
 }
 
 void LiquidGlassBrowserController::OnWidgetBoundsChanged(
-    views::Widget* widget,
-    const gfx::Rect& new_bounds) {
+    views::Widget*,
+    const gfx::Rect&) {
   Update();
 }
 
-void LiquidGlassBrowserController::OnWidgetShowStateChanged(
-    views::Widget* widget) {
+void LiquidGlassBrowserController::OnWidgetShowStateChanged(views::Widget*) {
   Update();
 }
 
-void LiquidGlassBrowserController::OnWidgetThemeChanged(views::Widget* widget) {
+void LiquidGlassBrowserController::OnWidgetThemeChanged(views::Widget*) {
   Update();
 }
 
-void LiquidGlassBrowserController::OnWidgetDestroying(views::Widget* widget) {
+void LiquidGlassBrowserController::OnWidgetDestroying(views::Widget*) {
   RestoreAll();
   widget_observation_.Reset();
   widget_ = nullptr;
@@ -153,6 +155,10 @@ void LiquidGlassBrowserController::OnWidgetDestroying(views::Widget* widget) {
 }
 
 void LiquidGlassBrowserController::OnWebContentsDestroyed() {
+  EraseDestroyedObservers();
+}
+
+void LiquidGlassBrowserController::EraseDestroyedObservers() {
   // `WebContentsDestroyed()` is followed by ResetWebContents(), which clears
   // the observer's pointer. Erase only by that state, never by raw address: a
   // new WebContents may reuse the address before this task runs.

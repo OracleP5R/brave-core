@@ -204,8 +204,7 @@ bool BraveRendererUpdater::CheckActiveWallet() {
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_WALLET)
 
-void BraveRendererUpdater::OnNativeThemeUpdated(
-    ui::NativeTheme* observed_theme) {
+void BraveRendererUpdater::OnNativeThemeUpdated(ui::NativeTheme*) {
   UpdateAllRenderers();
 }
 

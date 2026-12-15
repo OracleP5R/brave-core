@@ -89,17 +89,17 @@ class LiquidGlassBrowserController : public ui::NativeThemeObserver,
   };
 
   // ui::NativeThemeObserver:
-  void OnNativeThemeUpdated(ui::NativeTheme* observed_theme) override;
+  void OnNativeThemeUpdated(ui::NativeTheme*) override;
 
   // views::WidgetObserver:
-  void OnWidgetBoundsChanged(views::Widget* widget,
-                              const gfx::Rect& new_bounds) override;
-  void OnWidgetShowStateChanged(views::Widget* widget) override;
-  void OnWidgetThemeChanged(views::Widget* widget) override;
-  void OnWidgetDestroying(views::Widget* widget) override;
+  void OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) override;
+  void OnWidgetShowStateChanged(views::Widget*) override;
+  void OnWidgetThemeChanged(views::Widget*) override;
+  void OnWidgetDestroying(views::Widget*) override;
 
   void OnPreferenceChanged();
   void OnWebContentsDestroyed();
+  void EraseDestroyedObservers();
   void RestoreAll();
 
   raw_ptr<BrowserView> browser_view_;

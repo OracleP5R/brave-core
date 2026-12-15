@@ -7,8 +7,8 @@ import { mangle } from 'lit_mangler'
 
 // Removes rows Brave either doesn't want, or already shows elsewhere (its own
 // toolbar settings, side panel section, or the Tabs settings page), adds the
-// Night Mode toggle below the Theme row, and appends Brave's toolbar and
-// Liquid Glass sections.
+// Night Mode toggle below the Theme row, appends Brave's toolbar rows, and
+// adds a separate Liquid Glass section after the Appearance section.
 mangle((root) => {
   const removeElementWithId = (id: string) => {
     const elem = root.getElementById(id)
@@ -119,8 +119,10 @@ mangle((root) => {
   }
   section.insertAdjacentHTML(
     'beforeend',
-    `<settings-brave-appearance-toolbar></settings-brave-appearance-toolbar>
-     <settings-brave-appearance-liquid-glass>
+    `<settings-brave-appearance-toolbar></settings-brave-appearance-toolbar>`)
+  section.insertAdjacentHTML(
+    'afterend',
+    `<settings-brave-appearance-liquid-glass>
      </settings-brave-appearance-liquid-glass>`)
 })
 

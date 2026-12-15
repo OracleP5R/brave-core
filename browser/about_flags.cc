@@ -1772,11 +1772,11 @@ constexpr flags_ui::FeatureEntry::Choice kVerticalTabMigrationChoices[] = {
           FEATURE_VALUE_TYPE(features::kBraveRoundedCornersByDefault),         \
       },                                                                       \
       {                                                                        \
-          "brave-liquid-glass",                                               \
+          "brave-liquid-glass",                                                \
           "Liquid Glass website backgrounds",                                  \
-          "Experimental native desktop materials behind translucent "        \
-          "website backgrounds. Requires the Appearance setting.",            \
-          kOsWin | kOsMac,                                                   \
+          "Experimental native desktop materials behind translucent "          \
+          "website backgrounds. Requires the Appearance setting.",             \
+          kOsWin | kOsMac,                                                     \
           FEATURE_VALUE_TYPE(                                                  \
               liquid_glass::features::kBraveLiquidGlass),                      \
       },                                                                       \
