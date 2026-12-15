@@ -11,6 +11,7 @@ One-click bootstrap and unsigned Brave installer build for Windows 10 x64.
 Starting from a clean Windows 10 x64 machine, this script:
 
   * self-elevates to Administrator,
+  * asks where to save the finished installer and whether to shut down when done,
   * enables Developer Mode / long paths and adds a Defender exclusion,
   * installs Git, Node.js 26, Python 3, pnpm and Chocolatey,
   * installs the Visual Studio 2026 (18.0) Community "Desktop development
@@ -20,7 +21,7 @@ Starting from a clean Windows 10 x64 machine, this script:
   * clones this repository into <RootDir>\src\brave and checks out <Branch>,
   * writes a local .env with dummy API keys (required by is_official_build),
   * runs `pnpm run init` and `pnpm run create_dist Release --skip_signing`,
-  * copies the resulting unsigned installer into <RootDir>\installer.
+  * copies the resulting unsigned installer into the chosen destination.
 
 The result is for local testing only. It is unsigned and uses placeholder
 service keys; do not distribute it.
@@ -38,6 +39,18 @@ Branch or tag to build. Default: master (the repository's default branch).
 .PARAMETER BuildConfig
 Brave build configuration passed to create_dist. Default: Release.
 
+.PARAMETER InstallerDir
+Folder to copy the finished installer into. When omitted, an Explorer folder
+picker asks for it at startup.
+
+.PARAMETER ShutdownWhenDone
+Shut down automatically after a successful build. When omitted, a Yes/No
+dialog asks at startup.
+
+.PARAMETER NoPrompt
+Skip both startup dialogs. Uses <RootDir>\installer as the destination and
+does not shut down.
+
 .PARAMETER SkipPrereqs
 Skip installing toolchains and assume they are already present.
 
@@ -54,6 +67,10 @@ Do not wait for Enter before the window closes.
 .EXAMPLE
 # Double-click the companion .cmd launcher instead:
 .\script\build-installer-windows.cmd
+
+.EXAMPLE
+# Unattended: save to a fixed folder and shut down when finished:
+.\script\build-installer-windows.ps1 -InstallerDir D:\builds -ShutdownWhenDone -NoPause
 #>
 
 [CmdletBinding()]
@@ -63,6 +80,9 @@ param(
   [string]$Branch = 'master',
   [ValidateSet('Release', 'Component', 'Static', 'Debug')]
   [string]$BuildConfig = 'Release',
+  [string]$InstallerDir = '',
+  [switch]$ShutdownWhenDone,
+  [switch]$NoPrompt,
   [switch]$SkipPrereqs,
   [switch]$SkipSync,
   [switch]$NoPause
@@ -70,6 +90,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$script:InstallerDir = $InstallerDir
+$script:ShutdownWhenDone = $ShutdownWhenDone
+$script:ShutdownChoiceSpecified = $PSBoundParameters.ContainsKey('ShutdownWhenDone')
+$script:NoPrompt = $NoPrompt
+$script:NoPause = $NoPause
+$script:DidScheduleShutdown = $false
 
 function Write-Step([string]$Message) {
   Write-Host "`n==> $Message" -ForegroundColor Cyan
@@ -81,6 +108,60 @@ function Write-Warn([string]$Message) {
   Write-Host "    WARNING: $Message" -ForegroundColor Yellow
 }
 
+function Get-BuildChoices {
+  Add-Type -AssemblyName System.Windows.Forms
+
+  if (-not $script:InstallerDir) {
+    if ($script:NoPrompt) {
+      $script:InstallerDir = Join-Path $RootDir 'installer'
+    } else {
+      $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+      $dialog.Description = 'Choose the folder where the finished Brave installer should be saved.'
+      $dialog.RootFolder = 17  # Environment.SpecialFolder.MyComputer
+      $dialog.ShowNewFolderButton = $true
+      $dialog.AutoUpgradeEnabled = $true
+      $initialPath = if (Test-Path -LiteralPath $RootDir) {
+        $RootDir
+      } else {
+        $env:SystemDrive + '\'
+      }
+      $dialog.SelectedPath = $initialPath
+      $result = $dialog.ShowDialog()
+      if ($result -ne [System.Windows.Forms.DialogResult]::OK) {
+        [void][System.Windows.Forms.MessageBox]::Show(
+          'No save location was selected. The build was cancelled.',
+          'Brave installer build',
+          [System.Windows.Forms.MessageBoxButtons]::OK,
+          [System.Windows.Forms.MessageBoxIcon]::Information)
+        exit 1
+      }
+      $script:InstallerDir = $dialog.SelectedPath
+    }
+  }
+
+  if (-not $script:ShutdownChoiceSpecified) {
+    if ($script:NoPrompt) {
+      $script:ShutdownWhenDone = $false
+    } else {
+      $answer = [System.Windows.Forms.MessageBox]::Show(
+        "Shut down this computer automatically after the installer has been saved?`n`nAny unsaved work in other applications will be lost.",
+        'Brave installer build',
+        [System.Windows.Forms.MessageBoxButtons]::YesNo,
+        [System.Windows.Forms.MessageBoxIcon]::Question,
+        [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+      $script:ShutdownWhenDone = (
+        $answer -eq [System.Windows.Forms.DialogResult]::Yes)
+    }
+  }
+
+  New-Item -ItemType Directory -Force -LiteralPath $script:InstallerDir |
+    Out-Null
+  Write-Info "Installer destination: $script:InstallerDir"
+  if ($script:ShutdownWhenDone) {
+    Write-Warn 'Automatic shutdown is enabled; save any other work now.'
+  }
+}
+
 function Test-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal(
     [Security.Principal.WindowsIdentity]::GetCurrent())
@@ -90,6 +171,7 @@ function Test-Admin {
 
 function Restart-Elevated {
   $argList = @(
+    '-Sta',
     '-NoProfile',
     '-ExecutionPolicy',
     'Bypass',
@@ -98,14 +180,20 @@ function Restart-Elevated {
   )
   foreach ($entry in $PSBoundParameters.GetEnumerator()) {
     if ($entry.Value -is [System.Management.Automation.SwitchParameter]) {
-      if ($entry.Value.IsPresent) {
-        $argList += ('-' + $entry.Key)
-      }
+      $argList += ('-' + $entry.Key + ':' + $entry.Value.IsPresent)
     } else {
       $argList += ('-' + $entry.Key + ' "' + $entry.Value + '"')
     }
   }
-  Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argList
+  try {
+    $proc = Start-Process -FilePath 'powershell.exe' -Verb RunAs `
+      -ArgumentList $argList -Wait -PassThru
+    exit $proc.ExitCode
+  } catch {
+    Write-Host "Elevation was cancelled or failed: $($_.Exception.Message)" `
+      -ForegroundColor Red
+    exit 1
+  }
 }
 
 function Download-File([string[]]$Urls, [string]$OutFile) {
@@ -430,8 +518,8 @@ function Find-Installer {
     throw "No installer found under $outDir. Check the build log above."
   }
 
-  $destDir = Join-Path $RootDir 'installer'
-  New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+  $destDir = $script:InstallerDir
+  New-Item -ItemType Directory -Force -LiteralPath $destDir | Out-Null
   Copy-Item -LiteralPath $installer.FullName -Destination $destDir -Force
   return (Join-Path $destDir $installer.Name)
 }
@@ -486,6 +574,9 @@ try {
     Write-Warn 'Chromium recommends at least 8 GB of RAM (16 GB+ preferred).'
   }
 
+  Write-Step 'Choosing build options'
+  Get-BuildChoices
+
   if (-not $SkipPrereqs) {
     Enable-WindowsBuildPrereqs
     Ensure-Chocolatey
@@ -509,12 +600,23 @@ try {
     -ForegroundColor Green
   Write-Host "Elapsed time: $($stopwatch.Elapsed)"
   Write-Host 'This build uses dummy API keys and is not signed. Do not distribute it.' -ForegroundColor Yellow
+
+  if ($script:ShutdownWhenDone) {
+    Write-Step 'Scheduling automatic shutdown'
+    $script:DidScheduleShutdown = $true
+    & shutdown.exe /s /t 0 /f
+    if ($LASTEXITCODE -ne 0) {
+      $script:DidScheduleShutdown = $false
+      throw 'shutdown.exe could not schedule the shutdown.'
+    }
+    Write-Info 'The computer will shut down now.'
+  }
 } catch {
   Write-Host "`nFAILED: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
   exit 1
 } finally {
-  if (-not $NoPause) {
+  if (-not $script:NoPause -and -not $script:DidScheduleShutdown) {
     Write-Host "`nPress Enter to exit..."
     Read-Host | Out-Null
   }
