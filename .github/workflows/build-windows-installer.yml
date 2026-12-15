@@ -1,0 +1,169 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Builds an unsigned Brave installer and uploads it as a downloadable artifact.
+# A full Chromium checkout needs ~100 GB of NTFS disk space. Standard
+# GitHub-hosted Windows runners only have 14 GB SSD, so dispatch this on a
+# self-hosted or larger Windows runner with Visual Studio 2026 installed.
+
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: >-
+          Runner label. Use a self-hosted/larger Windows runner with >=100 GB
+          NTFS and VS 2026; standard hosted runners have only 14 GB SSD.
+        required: true
+        default: windows-2025-vs2026
+        type: string
+      ref:
+        description: 'Branch, tag, or SHA to build. Empty uses the dispatched ref.'
+        required: false
+        default: ''
+        type: string
+      build_config:
+        description: 'Brave build configuration.'
+        required: true
+        default: Release
+        type: choice
+        options:
+          - Release
+          - Component
+          - Static
+          - Debug
+      retention_days:
+        description: 'Days to keep the installer artifact.'
+        required: false
+        default: '7'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-installer:
+    name: Build unsigned Brave installer
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 720
+    env:
+      ROOT_DIR: ${{ github.workspace }}
+      INSTALLER_DIR: ${{ github.workspace }}\installer-artifact
+      BUILD_CONFIG: ${{ inputs.build_config }}
+      DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+
+    steps:
+      - name: Preflight (disk, NTFS, admin, VS 2026)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:ROOT_DIR
+          if ($root -match '\s') {
+            throw "Build root contains spaces: $root"
+          }
+          $drive = (Split-Path -Qualifier $root).TrimEnd(':')
+          $volume = Get-Volume -DriveLetter $drive -ErrorAction Stop
+          if ($volume.FileSystem -ne 'NTFS') {
+            throw "Drive ${drive}: is $($volume.FileSystem); Chromium requires NTFS."
+          }
+          $freeGB = [math]::Round((Get-PSDrive -Name $drive).Free / 1073741824, 1)
+          if ($freeGB -lt 100) {
+            throw "Need ~100 GB free on ${drive}:, found ${freeGB} GB. Standard GitHub-hosted runners have 14 GB SSD; use a self-hosted or larger runner."
+          }
+          $principal = New-Object Security.Principal.WindowsPrincipal(
+            [Security.Principal.WindowsIdentity]::GetCurrent())
+          if (-not $principal.IsInRole(
+                [Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The runner must run as Administrator.'
+          }
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) {
+            throw 'vswhere.exe not found; Visual Studio is required.'
+          }
+          $vs2026 = & $vswhere -version '[18.0,19.0)' -property installationPath |
+            Select-Object -First 1
+          if (-not $vs2026) {
+            throw 'Visual Studio 2026 (18.x) not found. Use windows-2025-vs2026 or install VS 2026 on the self-hosted runner.'
+          }
+          Write-Host "Preflight OK: ${freeGB} GB free on NTFS ${drive}:, VS 2026 at $vs2026"
+
+      - name: Checkout brave-core into src/brave
+        uses: actions/checkout@v4
+        with:
+          path: src/brave
+          ref: ${{ inputs.ref || github.ref_name }}
+          fetch-depth: 1
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          check-latest: true
+
+      - name: Install pnpm
+        shell: powershell
+        run: |
+          npm install -g pnpm@latest
+          [System.IO.File]::AppendAllText(
+            $env:GITHUB_PATH,
+            "$env:APPDATA\npm`n")
+          pnpm --version
+
+      - name: Install pinned Windows SDK
+        shell: powershell
+        run: |
+          .\src\brave\script\install-windows-sdk.ps1 `
+            -ToolsDir "${{ github.workspace }}\_tools"
+
+      - name: Build unsigned installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs2026 = & $vswhere -version '[18.0,19.0)' -property installationPath |
+            Select-Object -First 1
+          if (-not $vs2026) {
+            throw 'Visual Studio 2026 not found.'
+          }
+          $env:vs2026_install = $vs2026
+          .\src\brave\script\build-installer-windows.ps1 `
+            -RootDir "${{ github.workspace }}" `
+            -Branch "${{ inputs.ref || github.ref_name }}" `
+            -BuildConfig "${{ inputs.build_config }}" `
+            -InstallerDir "${{ github.workspace }}\installer-artifact" `
+            -RepoUrl "${{ github.server_url }}/${{ github.repository }}.git" `
+            -NoPrompt -NoPause -SkipPrereqs
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: brave-installer-${{ inputs.build_config }}-${{ github.run_number }}
+          path: ${{ github.workspace }}\installer-artifact\brave_installer.exe
+          if-no-files-found: error
+          retention-days: ${{ fromJSON(inputs.retention_days) }}
+
+      - name: Write run summary
+        if: always()
+        shell: powershell
+        run: |
+          $name = "brave-installer-${{ inputs.build_config }}-${{ github.run_number }}"
+          $lines = @(
+            '## Windows installer build',
+            '',
+            "Artifact: ``$name``",
+            '',
+            "Download it from this run's **Artifacts** section. The installer is",
+            'unsigned and uses dummy service keys; use it for local testing only.'
+          )
+          [System.IO.File]::AppendAllText(
+            $env:GITHUB_STEP_SUMMARY,
+            ($lines -join "`n") + "`n")

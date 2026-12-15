@@ -52,7 +52,8 @@ Skip both startup dialogs. Uses <RootDir>\installer as the destination and
 does not shut down.
 
 .PARAMETER SkipPrereqs
-Skip installing toolchains and assume they are already present.
+Skip installing toolchains and assume they are already present. Windows
+Developer Mode/long-path settings and Git configuration are still applied.
 
 .PARAMETER SkipSync
 Skip `pnpm run init` (useful when re-running after a successful sync).
@@ -109,7 +110,12 @@ function Write-Warn([string]$Message) {
 }
 
 function Get-BuildChoices {
-  Add-Type -AssemblyName System.Windows.Forms
+  $needsFolderPicker = (-not $script:InstallerDir) -and (-not $script:NoPrompt)
+  $needsShutdownPrompt = (-not $script:ShutdownChoiceSpecified) `
+    -and (-not $script:NoPrompt)
+  if ($needsFolderPicker -or $needsShutdownPrompt) {
+    Add-Type -AssemblyName System.Windows.Forms
+  }
 
   if (-not $script:InstallerDir) {
     if ($script:NoPrompt) {
@@ -577,11 +583,11 @@ try {
   Write-Step 'Choosing build options'
   Get-BuildChoices
 
+  Enable-WindowsBuildPrereqs
+  Configure-Git
   if (-not $SkipPrereqs) {
-    Enable-WindowsBuildPrereqs
     Ensure-Chocolatey
     Ensure-Git
-    Configure-Git
     Ensure-Node26
     Ensure-Python
     Ensure-Pnpm
