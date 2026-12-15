@@ -22,6 +22,7 @@
 #include "extensions/buildflags/buildflags.h"
 #include "ipc/ipc_channel_proxy.h"
 #include "third_party/widevine/cdm/buildflags.h"
+#include "ui/native_theme/native_theme.h"
 
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
@@ -123,6 +124,9 @@ BraveRendererUpdater::BraveRendererUpdater(
       base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
                           base::Unretained(this)));
 #endif  // BUILDFLAG(ENABLE_PLAYLIST)
+
+  // OS accessibility changes can disable the effect without a pref change.
+  theme_observation_.Observe(ui::NativeTheme::GetInstanceForNativeUi());
 }
 
 BraveRendererUpdater::~BraveRendererUpdater() = default;
@@ -199,6 +203,11 @@ bool BraveRendererUpdater::CheckActiveWallet() {
   return changed;
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_WALLET)
+
+void BraveRendererUpdater::OnNativeThemeUpdated(
+    ui::NativeTheme* observed_theme) {
+  UpdateAllRenderers();
+}
 
 void BraveRendererUpdater::UpdateAllRenderers() {
   auto renderer_configurations = GetRendererConfigurations();
@@ -320,8 +329,8 @@ void BraveRendererUpdater::UpdateRenderer(
       liquid_glass_settings.enabled &&
       liquid_glass::IsNativeBackdropSupported() &&
       !liquid_glass::PrefersReducedTransparency();
-  // With auto adaptation on, BuildStyleSheet emits light/dark media queries
-  // and ignores dark_colors. With it off, use the fixed light tint.
+  // Auto adaptation emits light/dark media queries and ignores dark_colors;
+  // with it off, dark_colors is false and the fixed light tint is used.
   params->liquid_glass_style_sheet = liquid_glass::BuildStyleSheet(
       liquid_glass_settings,
       liquid_glass_settings.auto_color_scheme &&

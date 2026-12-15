@@ -20,6 +20,7 @@ import {
 import {I18nMixin, I18nMixinInterface} from 'chrome://resources/cr_elements/i18n_mixin.js'
 import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js'
 import {loadTimeData} from '../i18n_setup.js'
+import {BraveSettingsStrings} from '../brave_generated_resources_webui_strings.js'
 
 import {getTemplate} from './liquid_glass.html.js'
 
@@ -71,22 +72,22 @@ export class SettingsBraveAppearanceLiquidGlassElement extends
           {
             value: 0,
             name: loadTimeData.getString(
-                'appearanceSettingsLiquidGlassMaterialSystem'),
+                BraveSettingsStrings.SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_SYSTEM),
           },
           {
             value: 1,
             name: loadTimeData.getString(
-                'appearanceSettingsLiquidGlassMaterialMica'),
+                BraveSettingsStrings.SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_MICA),
           },
           {
             value: 2,
             name: loadTimeData.getString(
-                'appearanceSettingsLiquidGlassMaterialAcrylic'),
+                BraveSettingsStrings.SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_ACRYLIC),
           },
           {
             value: 3,
             name: loadTimeData.getString(
-                'appearanceSettingsLiquidGlassMaterialTinted'),
+                BraveSettingsStrings.SETTINGS_APPEARANCE_SETTINGS_LIQUID_GLASS_MATERIAL_TINTED),
           },
         ],
       },

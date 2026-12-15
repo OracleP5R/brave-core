@@ -152,13 +152,12 @@ void LiquidGlassBrowserController::OnWidgetDestroying(views::Widget* widget) {
   native_backdrop_.reset();
 }
 
-void LiquidGlassBrowserController::OnWebContentsDestroyed(
-    content::WebContents* web_contents) {
+void LiquidGlassBrowserController::OnWebContentsDestroyed() {
   // `WebContentsDestroyed()` is followed by ResetWebContents(), which clears
-  // the observer's pointer. Erase by that state rather than by raw address so
-  // a newly allocated WebContents at the same address cannot be removed.
+  // the observer's pointer. Erase only by that state, never by raw address: a
+  // new WebContents may reuse the address before this task runs.
   for (auto it = tab_observers_.begin(); it != tab_observers_.end();) {
-    if (it->second->web_contents_destroyed() || it->first == web_contents) {
+    if (it->second->web_contents_destroyed()) {
       it = tab_observers_.erase(it);
     } else {
       ++it;
@@ -239,7 +238,6 @@ void LiquidGlassBrowserController::TabObserver::DidFinishNavigation(
 }
 
 void LiquidGlassBrowserController::TabObserver::WebContentsDestroyed() {
-  content::WebContents* web_contents = this->web_contents();
   pending_url_ = GURL();
   // The WebContents is already being destroyed; don't call back into it from
   // the observer's destructor. Erase after the notification unwinds.
@@ -248,7 +246,7 @@ void LiquidGlassBrowserController::TabObserver::WebContentsDestroyed() {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(&LiquidGlassBrowserController::OnWebContentsDestroyed,
-                       controller_->weak_factory_.GetWeakPtr(), web_contents));
+                       controller_->weak_factory_.GetWeakPtr()));
   }
 }
 

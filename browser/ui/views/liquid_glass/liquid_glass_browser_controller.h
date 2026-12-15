@@ -99,7 +99,7 @@ class LiquidGlassBrowserController : public ui::NativeThemeObserver,
   void OnWidgetDestroying(views::Widget* widget) override;
 
   void OnPreferenceChanged();
-  void OnWebContentsDestroyed(content::WebContents* web_contents);
+  void OnWebContentsDestroyed();
   void RestoreAll();
 
   raw_ptr<BrowserView> browser_view_;

@@ -1,6 +1,6 @@
 include_rules = [
-  "+brave/components/liquid_glass/common",
   "+brave/components/brave_extension/grit",
+  "+brave/components/liquid_glass/common",
   "+brave/components/update_client/buildflags.h",
   "+extensions/strings/grit/extensions_strings.h",
 ]

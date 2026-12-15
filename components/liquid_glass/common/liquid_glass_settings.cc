@@ -111,6 +111,20 @@ std::string SheetForTint(std::string_view media_condition,
                             blur_px);
 }
 
+// GURL can re-escape whitespace and other forbidden host characters when its
+// disallow-space feature is off, while URL rejects them outright. A host that
+// still contains an escape is not a hostname the Settings UI can produce.
+std::string HostFromGURL(const GURL& url) {
+  if (!url.is_valid()) {
+    return {};
+  }
+  std::string host = url.GetHost();
+  if (host.find('%') != std::string::npos) {
+    return {};
+  }
+  return host;
+}
+
 }  // namespace
 
 Settings LoadSettings(const PrefService& pref_service) {
@@ -151,12 +165,35 @@ std::string NormalizeSitePattern(std::string_view input) {
     return {};
   }
 
-  if (pattern.find("://") != std::string::npos) {
+  // GURL may percent-encode spaces in the host when its disallow-space feature
+  // is off. Reject whitespace in the authority explicitly so the result matches
+  // the URL hostname parsing used by the Settings UI.
+  if (const size_t scheme_end = pattern.find("://");
+      scheme_end != std::string::npos) {
+    const size_t authority_start = scheme_end + 3;
+    const size_t authority_end =
+        pattern.find_first_of("/?#", authority_start);
+    std::string_view authority = std::string_view(pattern)
+                                     .substr(authority_start,
+                                             authority_end == std::string::npos
+                                                 ? std::string_view::npos
+                                                 : authority_end -
+                                                       authority_start);
+    if (std::any_of(authority.begin(), authority.end(), [](char c) {
+          return base::IsAsciiWhitespace(c);
+        })) {
+      return {};
+    }
     GURL url(pattern);
-    return url.is_valid() ? url.host() : std::string();
+    return HostFromGURL(url);
   }
 
   pattern = pattern.substr(0, pattern.find_first_of("/?#"));
+  if (std::any_of(pattern.begin(), pattern.end(), [](char c) {
+        return base::IsAsciiWhitespace(c);
+      })) {
+    return {};
+  }
   if (base::StartsWith(pattern, "[*.]")) {
     pattern.erase(0, 4);
   } else if (base::StartsWith(pattern, "*.")) {
@@ -165,7 +202,7 @@ std::string NormalizeSitePattern(std::string_view input) {
 
   // GURL normalizes the host and strips a port if one was supplied.
   GURL url("https://" + pattern);
-  return url.is_valid() ? url.host() : std::string();
+  return HostFromGURL(url);
 }
 
 bool IsExcluded(const GURL& url, const std::vector<std::string>& patterns) {

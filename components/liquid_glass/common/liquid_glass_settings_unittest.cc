@@ -78,8 +78,12 @@ TEST_F(LiquidGlassSettingsTest, NormalizeSitePattern) {
   EXPECT_EQ("example.com", NormalizeSitePattern("*.example.com"));
   EXPECT_EQ("example.com", NormalizeSitePattern("[*.]example.com"));
   EXPECT_EQ("example.com", NormalizeSitePattern("example.com:8080/path"));
+  EXPECT_EQ("example.com", NormalizeSitePattern("https://example.com/a b"));
+  EXPECT_EQ("example.com", NormalizeSitePattern("example%2ecom"));
   EXPECT_TRUE(NormalizeSitePattern("   ").empty());
   EXPECT_TRUE(NormalizeSitePattern("not a host!").empty());
+  EXPECT_TRUE(NormalizeSitePattern("https://not a host!").empty());
+  EXPECT_TRUE(NormalizeSitePattern("not%20ahost!").empty());
 }
 
 TEST_F(LiquidGlassSettingsTest, Exclusions) {

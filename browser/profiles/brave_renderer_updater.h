@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "base/scoped_observation.h"
 #include "brave/common/brave_renderer_configuration.mojom-forward.h"
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "components/keyed_service/core/keyed_service.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_member.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
+#include "ui/native_theme/native_theme_observer.h"
 
 class Profile;
 
@@ -28,7 +30,12 @@ namespace content {
 class RenderProcessHost;
 }
 
-class BraveRendererUpdater : public KeyedService {
+namespace ui {
+class NativeTheme;
+}
+
+class BraveRendererUpdater : public KeyedService,
+                             public ui::NativeThemeObserver {
  public:
   BraveRendererUpdater(Profile* profile,
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
@@ -65,6 +72,9 @@ class BraveRendererUpdater : public KeyedService {
       mojo::AssociatedRemote<brave::mojom::BraveRendererConfiguration>*
           renderer_configuration);
 
+  // ui::NativeThemeObserver:
+  void OnNativeThemeUpdated(ui::NativeTheme* observed_theme) override;
+
   raw_ptr<Profile> profile_ = nullptr;
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
   raw_ptr<brave_wallet::KeyringService> keyring_service_ = nullptr;
@@ -72,6 +82,8 @@ class BraveRendererUpdater : public KeyedService {
   raw_ptr<PrefService> local_state_ = nullptr;
   PrefChangeRegistrar pref_change_registrar_;
   PrefChangeRegistrar local_state_change_registrar_;
+  base::ScopedObservation<ui::NativeTheme, ui::NativeThemeObserver>
+      theme_observation_{this};
 
   // Prefs that we sync to the renderers.
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
