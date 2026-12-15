@@ -211,8 +211,9 @@ function Get-BuildChoices {
     }
   }
 
-  New-Item -ItemType Directory -Force -LiteralPath $script:InstallerDir |
-    Out-Null
+  $destinationPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    $script:InstallerDir)
+  [void][System.IO.Directory]::CreateDirectory($destinationPath)
   Write-Info "Installer destination: $script:InstallerDir"
   if ($script:ShutdownWhenDone) {
     Write-Warn 'Automatic shutdown is enabled; save any other work now.'
@@ -762,7 +763,9 @@ function Find-Installer {
   }
 
   $destDir = $script:InstallerDir
-  New-Item -ItemType Directory -Force -LiteralPath $destDir | Out-Null
+  $destinationPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    $destDir)
+  [void][System.IO.Directory]::CreateDirectory($destinationPath)
   Copy-Item -LiteralPath $installer.FullName -Destination $destDir -Force
   return (Join-Path $destDir $installer.Name)
 }
