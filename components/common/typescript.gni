@@ -99,6 +99,8 @@ brave_common_web_compile_inputs = [
 #     If true, the resulting bundle will be a JS module that can import other
 #     modules using `import` syntax. This implies |no_iife=true|.
 #     Defaults to true.
+#   node_flags
+#     Optional flags passed to Node.js before the build script.
 #   rust_packages
 #     An optional list of Cargo.toml files that identify the Rust packages
 #     to be compiled to WASM.
@@ -117,6 +119,9 @@ template("transpile_web_ui") {
 
   node_action(target_name) {
     script = "//brave/build/webpack/transpile-web-ui.ts"
+    if (defined(invoker.node_flags)) {
+      node_flags = invoker.node_flags
+    }
 
     # make sure rebuilds when common files change
     inputs = brave_common_web_compile_inputs
