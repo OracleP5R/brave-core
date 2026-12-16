@@ -11,6 +11,8 @@ import("//mojo/public/tools/bindings/mojom.gni")
 import("//tools/grit/preprocess_if_expr.gni")
 
 transpile_web_ui("brave_wallet_page_ui") {
+  # The wallet bundle can exceed Node's default heap on low-memory machines.
+  node_flags = [ "--max-old-space-size=4096" ]
   output_module = false
   entry_points = [ [
         "brave_wallet_page",

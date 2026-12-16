@@ -10,6 +10,7 @@ import("//brave/build/node_bin.gni")
 # use standard action() + python script.
 #
 # The script is executed with the Chromium-bundled //third_party/node binary.
+# Optional node_flags are placed before the script path.
 #
 # Scripts should live under //brave/build. This directory follows the erasable
 # TypeScript syntax and is type-checked as Node.js code (no web-specific types
@@ -62,10 +63,11 @@ template("node_action") {
                              "visibility",
                            ])
 
-    response_file_contents = [
-      rebase_path(node_bin, root_build_dir),
-      rebase_path(_node_script, root_build_dir),
-    ]
+    response_file_contents = [ rebase_path(node_bin, root_build_dir) ]
+    if (defined(invoker.node_flags)) {
+      response_file_contents += invoker.node_flags
+    }
+    response_file_contents += [ rebase_path(_node_script, root_build_dir) ]
 
     if (defined(invoker.args)) {
       response_file_contents += invoker.args
