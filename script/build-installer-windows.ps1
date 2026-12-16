@@ -112,6 +112,13 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# Functions have their own PSBoundParameters; preserve the script arguments
+# before an elevation restart so explicit overrides are not lost.
+$script:LaunchParameters = @{}
+foreach ($entry in $PSBoundParameters.GetEnumerator()) {
+  $script:LaunchParameters[$entry.Key] = $entry.Value
+}
+
 $script:InstallerDir = $InstallerDir
 $script:ShutdownWhenDone = $ShutdownWhenDone
 $script:ShutdownChoiceSpecified = $PSBoundParameters.ContainsKey('ShutdownWhenDone')
@@ -337,21 +344,22 @@ function Test-Admin {
 }
 
 function Restart-Elevated {
-  $argList = @(
-    '-Sta',
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-File',
-    ('"' + $PSCommandPath + '"')
-  )
-  foreach ($entry in $PSBoundParameters.GetEnumerator()) {
+  # An encoded command preserves spaces, quotes, and explicit false switches
+  # without relying on powershell.exe -File's switch-argument parsing.
+  $scriptPath = $PSCommandPath.Replace("'", "''")
+  $command = "& '$scriptPath'"
+  foreach ($entry in $script:LaunchParameters.GetEnumerator()) {
     if ($entry.Value -is [System.Management.Automation.SwitchParameter]) {
-      $argList += ('-' + $entry.Key + ':' + $entry.Value.IsPresent)
+      $value = if ($entry.Value.IsPresent) { '$true' } else { '$false' }
+      $command += ' -' + $entry.Key + ':' + $value
     } else {
-      $argList += ('-' + $entry.Key + ' "' + $entry.Value + '"')
+      $value = ([string]$entry.Value).Replace("'", "''")
+      $command += ' -' + $entry.Key + " '$value'"
     }
   }
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+  $argList = @('-Sta', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+    '-EncodedCommand', $encoded)
   try {
     $proc = Start-Process -FilePath 'powershell.exe' -Verb RunAs `
       -ArgumentList $argList -Wait -PassThru
@@ -848,8 +856,9 @@ try {
   $ramGB = [math]::Round(
     (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / $oneGB, 1)
   Write-Info "Free disk: ${freeGB} GB; RAM: ${ramGB} GB"
+  Write-Info "Minimum free-space check: $($script:MinFreeGB) GB on ${driveLetter}:"
   if ($freeGB -lt $script:MinFreeGB) {
-    throw "Need at least $($script:MinFreeGB) GB free on ${drive}:, found ${freeGB} GB."
+    throw "Need at least $($script:MinFreeGB) GB free on ${driveLetter}:, found ${freeGB} GB."
   }
   if ($ramGB -lt 8) {
     Write-Warn 'Chromium recommends at least 8 GB of RAM (16 GB+ preferred).'
