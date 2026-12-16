@@ -721,6 +721,39 @@ function Test-WorkspaceInitialized {
     (Test-Path -LiteralPath $chromiumVersion))
 }
 
+function Repair-InvalidLastChange([string]$BraveDir) {
+  $lastChange = Join-Path $RootDir 'src\build\util\LASTCHANGE'
+  $timeFile = "$lastChange.committime"
+  if (-not (Test-Path -LiteralPath $lastChange) -or
+      -not (Test-Path -LiteralPath $timeFile)) {
+    throw 'LASTCHANGE files are missing. Complete Chromium sync and hooks before building.'
+  }
+  $revision = Get-Content -LiteralPath $lastChange -Raw
+  $timeText = ([string](Get-Content -LiteralPath $timeFile -Raw)).Trim()
+  [long]$timestamp = 0
+  $validTime = [long]::TryParse($timeText, [ref]$timestamp) -and
+    $timestamp -gt 2142000 -and $timestamp -le 4294967295
+  if ($validTime -and $revision -notmatch '(?m)^LASTCHANGE=0{40}\s*$') { return }
+
+  $head = @(& git -C $BraveDir log -1 '--format=%H %ct' HEAD)
+  if ($LASTEXITCODE -ne 0 -or $head.Count -ne 1) {
+    throw 'Could not obtain the Brave checkout HEAD and timestamp for LASTCHANGE.'
+  }
+  $match = [regex]::Match($head[0], '^([0-9a-fA-F]{40}) ([0-9]+)$')
+  if (-not $match.Success) {
+    throw 'Could not parse the Brave checkout HEAD and timestamp for LASTCHANGE.'
+  }
+  $hash = $match.Groups[1].Value
+  [long]$timestamp = $match.Groups[2].Value
+  if ($timestamp -le 2142000 -or $timestamp -gt 4294967295) {
+    throw 'Brave checkout HEAD has an invalid Windows build timestamp.'
+  }
+  $year = [DateTimeOffset]::FromUnixTimeSeconds($timestamp).UtcDateTime.Year
+  Write-Warn 'LASTCHANGE has no valid version commit; using the actual Brave HEAD revision and commit time for this local test build.'
+  [IO.File]::WriteAllText($lastChange, "LASTCHANGE=$hash`nLASTCHANGE_YEAR=$year`n", [Text.Encoding]::ASCII)
+  [IO.File]::WriteAllText($timeFile, $timestamp.ToString(), [Text.Encoding]::ASCII)
+}
+
 function Invoke-Build([string]$BraveDir) {
   Push-Location $BraveDir
   try {
@@ -740,6 +773,7 @@ function Invoke-Build([string]$BraveDir) {
       }
     }
 
+    Repair-InvalidLastChange $BraveDir
     Write-Step "Building the $BuildConfig installer (this can take hours)"
     & pnpm run create_dist $BuildConfig --skip_signing
     if ($LASTEXITCODE -ne 0) { throw 'pnpm run create_dist failed.' }
