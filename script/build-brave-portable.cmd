@@ -221,6 +221,39 @@ try {
   if (-not (Test-Path -LiteralPath $envFile)) {
     @('is_brave_release_build=0','brave_google_api_key=not-a-real-key','brave_safebrowsing_api_key=not-a-real-key','brave_services_key=not-a-real-key','brave_stats_api_key=not-a-real-key','brave_sync_endpoint=https://sync-v2.brave.com/v2','google_default_client_id=not-a-real-id','google_default_client_secret=not-a-real-secret','service_key_aichat=not-a-real-key','service_key_search=not-a-real-key','service_key_stt=not-a-real-key') | Set-Content -LiteralPath $envFile
   }
+  function Repair-InvalidLastChange([string]$BraveDir) {
+    $lastChange = Join-Path $root 'src\build\util\LASTCHANGE'
+    $timeFile = "$lastChange.committime"
+    if (-not (Test-Path -LiteralPath $lastChange) -or
+        -not (Test-Path -LiteralPath $timeFile)) {
+      throw 'LASTCHANGE files are missing. Complete Chromium sync and hooks before building.'
+    }
+    $revision = Get-Content -LiteralPath $lastChange -Raw
+    $timeText = ([string](Get-Content -LiteralPath $timeFile -Raw)).Trim()
+    [long]$timestamp = 0
+    $validTime = [long]::TryParse($timeText, [ref]$timestamp) -and
+      $timestamp -gt 2142000 -and $timestamp -le 4294967295
+    if ($validTime -and $revision -notmatch '(?m)^LASTCHANGE=0{40}\s*$') { return }
+
+    $head = @(& $gitExe -C $BraveDir log -1 '--format=%H %ct' HEAD)
+    if ($LASTEXITCODE -ne 0 -or $head.Count -ne 1) {
+      throw 'Could not obtain the Brave checkout HEAD and timestamp for LASTCHANGE.'
+    }
+    $match = [regex]::Match($head[0], '^([0-9a-fA-F]{40}) ([0-9]+)$')
+    if (-not $match.Success) {
+      throw 'Could not parse the Brave checkout HEAD and timestamp for LASTCHANGE.'
+    }
+    $hash = $match.Groups[1].Value
+    [long]$timestamp = $match.Groups[2].Value
+    if ($timestamp -le 2142000 -or $timestamp -gt 4294967295) {
+      throw 'Brave checkout HEAD has an invalid Windows build timestamp.'
+    }
+    $year = [DateTimeOffset]::FromUnixTimeSeconds($timestamp).UtcDateTime.Year
+    Write-Host 'WARNING: LASTCHANGE has no valid version commit; using the actual Brave HEAD revision and commit time for this local test build.'
+    [IO.File]::WriteAllText($lastChange, "LASTCHANGE=$hash`nLASTCHANGE_YEAR=$year`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($timeFile, $timestamp.ToString(), [Text.Encoding]::ASCII)
+  }
+
   Push-Location $brave
   try {
     $pnpm = Join-Path $env:PNPM_HOME 'pnpm.cmd'
@@ -230,6 +263,7 @@ try {
       & $pnpm run init --no-history
     }
     if ($LASTEXITCODE -ne 0) { throw 'Chromium sync failed.' }
+    Repair-InvalidLastChange $brave
     & $pnpm run create_dist Release --skip_signing
     if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
   } finally { Pop-Location }
