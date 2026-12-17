@@ -1,0 +1,126 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Run a bounded Windows build and save or restore its resumable state."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from checkpoint import create_archive, extract_archive, verify_checkpoint
+from windows_build_process import run_build
+
+ROOT = Path('D:/brave-ci')
+ARCHIVE = Path('D:/brave-checkpoint/state.tar.gz')
+BRAVE = ROOT / 'src/brave'
+OUT = ROOT / 'src/out/Release'
+
+
+def output(name, value):
+    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
+        print(f'{name}={value}', file=stream)
+
+
+def run(*command, cwd=None):
+    print('+', ' '.join(map(str, command)), flush=True)
+    subprocess.run(list(map(str, command)), cwd=cwd, check=True)
+
+
+def prepare():
+    if ROOT.exists():
+        raise RuntimeError('Build root already exists; refusing to overwrite it')
+    BRAVE.mkdir(parents=True)
+    run('git', 'init', BRAVE)
+    run('git', '-C', BRAVE, 'remote', 'add', 'origin', 'https://github.com/OracleP5R/brave-core.git')
+    run('git', '-C', BRAVE, 'fetch', '--depth=1', 'origin', os.environ['GITHUB_SHA'])
+    run('git', '-C', BRAVE, 'checkout', '--detach', 'FETCH_HEAD')
+    head = subprocess.check_output(['git', '-C', str(BRAVE), 'rev-parse', 'HEAD'], text=True).strip()
+    if head != os.environ['GITHUB_SHA']:
+        raise RuntimeError('Checkout does not match workflow commit')
+    env = {
+        'is_brave_release_build': '0',
+        'brave_google_api_key': 'not-a-real-key',
+        'brave_safebrowsing_api_key': 'not-a-real-key',
+        'brave_services_key': 'not-a-real-key',
+        'brave_stats_api_key': 'not-a-real-key',
+        'brave_sync_endpoint': 'https://sync-v2.brave.com/v2',
+        'google_default_client_id': 'not-a-real-id',
+        'google_default_client_secret': 'not-a-real-secret',
+        'service_key_aichat': 'not-a-real-key',
+        'service_key_search': 'not-a-real-key',
+        'service_key_stt': 'not-a-real-key',
+    }
+    (BRAVE / '.env').write_text(''.join(f'{k}={v}\n' for k,v in env.items()), encoding='utf-8')
+    pnpm = shutil.which('pnpm.cmd')
+    if not pnpm:
+        raise RuntimeError('pnpm.cmd not found')
+    run(pnpm, 'run', 'init', '--no-history', cwd=BRAVE)
+    (ROOT / 'checkpoint-commit.json').write_text(json.dumps({'sha': head}), encoding='utf-8')
+    create_archive(ROOT, ARCHIVE)
+    output('finished', 'false')
+
+
+def restore():
+    verify_checkpoint(ARCHIVE, restore_root=ROOT)
+    extract_archive(ARCHIVE, ROOT)
+    marker = json.loads((ROOT / 'checkpoint-commit.json').read_text(encoding='utf-8'))
+    if marker['sha'] != os.environ['GITHUB_SHA']:
+        raise RuntimeError('Checkpoint does not match workflow commit')
+    # This runner and downloaded artifact are ephemeral CI data.
+    ARCHIVE.unlink()
+    ARCHIVE.with_name('state-manifest.json').unlink()
+
+
+def fix_timestamp():
+    last = ROOT / 'src/build/util/LASTCHANGE'
+    stamp = Path(str(last) + '.committime')
+    value = stamp.read_text(encoding='ascii').strip()
+    if value.isdigit() and 2142000 < int(value) <= 4294967295 and 'LASTCHANGE=' + '0'*40 not in last.read_text(encoding='utf-8'):
+        return
+    head, commit_time = subprocess.check_output(['git', '-C', str(BRAVE), 'log', '-1', '--format=%H %ct'], text=True).split()
+    from datetime import datetime, timezone
+    timestamp = int(commit_time)
+    if not 2142000 < timestamp <= 4294967295:
+        raise RuntimeError('Invalid HEAD timestamp')
+    last.write_text(f'LASTCHANGE={head}\nLASTCHANGE_YEAR={datetime.fromtimestamp(timestamp, timezone.utc).year}\n', encoding='ascii')
+    stamp.write_text(str(timestamp), encoding='ascii')
+
+
+def compile_stage():
+    restore()
+    fix_timestamp()
+    pnpm = shutil.which('pnpm.cmd')
+    if not pnpm:
+        raise RuntimeError('pnpm.cmd not found')
+    os.environ['SISO_LIMITS'] = 'local=2'
+    command = [pnpm, 'run', 'create_dist', 'Release', '--skip_signing']
+    result = run_build(command, BRAVE, 180 * 60)
+    if result == 0:
+        installers = list(OUT.glob('brave_installer*.exe'))
+        if not installers:
+            raise RuntimeError('Build succeeded but brave_installer*.exe was not found')
+        dest = Path('D:/brave-installer')
+        dest.mkdir(exist_ok=True)
+        shutil.copy2(installers[0], dest / 'brave_installer.exe')
+        output('finished', 'true')
+        return
+    if result != 124:
+        raise RuntimeError(f'Build failed or could not be stopped safely: {result}')
+    if (OUT / 'gn_gen.guard').exists() or not (OUT / 'build.ninja').exists():
+        raise RuntimeError('GN generation did not finish; refusing checkpoint')
+    # Guard is left only by the intentionally interrupted CI build.
+    (OUT / 'build.guard').unlink(missing_ok=True)
+    create_archive(ROOT, ARCHIVE)
+    output('finished', 'false')
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['prepare']:
+        prepare()
+    elif sys.argv[1:] == ['compile']:
+        compile_stage()
+    else:
+        raise SystemExit('Usage: stage.py prepare|compile')
