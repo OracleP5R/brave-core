@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Inspect resources and installed toolchains
+        id: inspect
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -44,8 +45,29 @@ jobs:
             Write-Host ('Pinned SDK headers: {0}' -f (Test-Path (Join-Path $kits 'Include\10.0.28000.0')))
             Write-Host ('Debugging Tools: {0}' -f (Test-Path (Join-Path $kits 'Debuggers\x64\dbghelp.dll')))
           }
+          $disks = @(Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 3 } | ForEach-Object {
+            '{0} {1} {2}GiB-free' -f $_.DeviceID, $_.FileSystem, [math]::Round($_.FreeSpace / 1073741824, 1)
+          }) -join ' | '
+          "disks=$disks" >> $env:GITHUB_OUTPUT
+          "ram=$([math]::Round($machine.TotalPhysicalMemory / 1073741824, 1))GiB $($machine.NumberOfLogicalProcessors)CPU" >> $env:GITHUB_OUTPUT
+          $vsFound = $false
+          if (Test-Path $vswhere) {
+            $vsFound = [bool](& $vswhere -version '[18.0,19.0)' -products '*' -requires Microsoft.VisualStudio.Workload.NativeDesktop Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath | Select-Object -First 1)
+          }
+          $sdkFound = [bool]($kits -and (Test-Path (Join-Path $kits 'Include\10.0.28000.0')))
+          $debugFound = [bool]($kits -and (Test-Path (Join-Path $kits 'Debuggers\x64\dbghelp.dll')))
+          "tools=VS2026:$vsFound SDK28000:$sdkFound Debuggers:$debugFound Admin:$($admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))" >> $env:GITHUB_OUTPUT
           foreach ($tool in @('git', 'node', 'python', 'pnpm')) {
             $cmd = Get-Command $tool -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($cmd) { Write-Host ("{0}: {1}" -f $tool, $cmd.Source); & $cmd.Source --version }
             else { Write-Host "${tool}: not found" }
           }
+      - name: "Disks - ${{ steps.inspect.outputs.disks }}"
+        shell: powershell
+        run: Write-Host 'Disk data recorded in step name.'
+      - name: "Memory - ${{ steps.inspect.outputs.ram }}"
+        shell: powershell
+        run: Write-Host 'Memory data recorded in step name.'
+      - name: "Toolchain - ${{ steps.inspect.outputs.tools }}"
+        shell: powershell
+        run: Write-Host 'Toolchain data recorded in step name.'
