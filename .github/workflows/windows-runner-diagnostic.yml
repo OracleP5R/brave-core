@@ -1,0 +1,51 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: Windows runner diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  inspect:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    steps:
+      - name: Inspect resources and installed toolchains
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host '=== Logical disks ==='
+          Get-CimInstance Win32_LogicalDisk | ForEach-Object {
+            $size = [math]::Round($_.Size / 1073741824, 1)
+            $free = [math]::Round($_.FreeSpace / 1073741824, 1)
+            Write-Host ("{0} type={1} filesystem={2} size={3} GiB free={4} GiB" -f $_.DeviceID, $_.DriveType, $_.FileSystem, $size, $free)
+          }
+          $machine = Get-CimInstance Win32_ComputerSystem
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          Write-Host ('RAM: {0:N1} GiB; logical processors: {1}' -f ($machine.TotalPhysicalMemory / 1073741824), $machine.NumberOfLogicalProcessors)
+          Write-Host ('CPU: {0}' -f $cpu.Name)
+          Write-Host ('Windows: {0}' -f (Get-CimInstance Win32_OperatingSystem).Caption)
+          $admin = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+          Write-Host ('Administrator: {0}' -f $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          Write-Host '=== VS 2026 with C++ desktop and ATL/MFC ==='
+          if (Test-Path $vswhere) {
+            & $vswhere -version '[18.0,19.0)' -products '*' -requires Microsoft.VisualStudio.Workload.NativeDesktop Microsoft.VisualStudio.Component.VC.ATLMFC -format json
+          } else { Write-Host 'vswhere not found' }
+          Write-Host '=== Windows SDK ==='
+          $kits = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+          Write-Host "Kits root: $kits"
+          if ($kits) {
+            Write-Host ('Pinned SDK headers: {0}' -f (Test-Path (Join-Path $kits 'Include\10.0.28000.0')))
+            Write-Host ('Debugging Tools: {0}' -f (Test-Path (Join-Path $kits 'Debuggers\x64\dbghelp.dll')))
+          }
+          foreach ($tool in @('git', 'node', 'python', 'pnpm')) {
+            $cmd = Get-Command $tool -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cmd) { Write-Host ("{0}: {1}" -f $tool, $cmd.Source); & $cmd.Source --version }
+            else { Write-Host "${tool}: not found" }
+          }
