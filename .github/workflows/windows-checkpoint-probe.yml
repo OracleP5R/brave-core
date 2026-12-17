@@ -1,0 +1,64 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: Windows checkpoint handoff probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  write-checkpoint:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    steps:
+      - name: Create tiny test checkpoint
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $volume = Get-Volume -DriveLetter D -ErrorAction Stop
+          if ($volume.FileSystem -ne 'NTFS' -or $volume.SizeRemaining -lt 100GB) {
+            throw 'D: needs at least 100 GiB free on NTFS.'
+          }
+          $root = 'D:\checkpoint-probe'
+          New-Item -ItemType Directory -Path "$root\src" -Force | Out-Null
+          $content = "Checkpoint probe for $env:GITHUB_RUN_ID`n"
+          [IO.File]::WriteAllText("$root\src\probe.txt", $content)
+          $stamp = [DateTime]::SpecifyKind([datetime]'2025-01-02T03:04:06', [DateTimeKind]::Utc)
+          [IO.File]::SetLastWriteTimeUtc("$root\src\probe.txt", $stamp)
+          tar -cf "$env:RUNNER_TEMP\checkpoint.tar" -C $root src
+          if ($LASTEXITCODE -ne 0) { throw 'Checkpoint archive failed.' }
+          if ((Get-Item "$env:RUNNER_TEMP\checkpoint.tar").Length -gt 1048576) { throw 'Probe exceeded 1 MiB.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-probe-${{ github.run_id }}
+          path: ${{ runner.temp }}\checkpoint.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  restore-checkpoint:
+    needs: write-checkpoint
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-probe-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Restore and verify checkpoint
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'D:\checkpoint-probe'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          tar -xf "$env:RUNNER_TEMP\checkpoint.tar" -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'Checkpoint restore failed.' }
+          $file = "$root\src\probe.txt"
+          if ([IO.File]::ReadAllText($file) -ne "Checkpoint probe for $env:GITHUB_RUN_ID`n") { throw 'Checkpoint contents differ.' }
+          $stamp = [DateTime]::SpecifyKind([datetime]'2025-01-02T03:04:06', [DateTimeKind]::Utc)
+          if ([IO.File]::GetLastWriteTimeUtc($file) -ne $stamp) { throw 'Checkpoint file timestamp changed.' }
+          Write-Host 'Checkpoint contents and file timestamp preserved across separate runners.'
