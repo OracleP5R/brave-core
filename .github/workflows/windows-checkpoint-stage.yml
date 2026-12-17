@@ -1,0 +1,121 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: Windows checkpoint build stage
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      stage:
+        type: number
+        required: true
+      previous:
+        type: number
+        default: 0
+      finished:
+        type: string
+        default: 'false'
+    outputs:
+      finished:
+        value: ${{ inputs.finished == 'true' && 'true' || jobs.stage.outputs.finished }}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  already-finished:
+    if: inputs.finished == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Installer was built by an earlier stage.'
+  stage:
+    if: inputs.finished != 'true'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    outputs:
+      finished: ${{ steps.build.outputs.finished }}
+    env:
+      DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+      npm_config_store_dir: D:\brave-ci\pnpm-store
+      VPYTHON_VIRTUALENV_ROOT: D:\brave-ci\vpython
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.14.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Preflight and prerequisites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $disk = Get-Volume -DriveLetter D
+          if ($disk.FileSystem -ne 'NTFS' -or $disk.SizeRemaining -lt 150GB) { throw 'Need 150 GiB free on NTFS D: for build and checkpoint.' }
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWord -Force | Out-Null
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git config --global user.name 'Brave Builder'
+          git config --global user.email 'brave-builder@example.invalid'
+          npm install -g pnpm@11.28.11
+          if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
+          & ./script/install-windows-sdk.ps1 -ToolsDir D:\sdk-installer
+          if ($LASTEXITCODE -ne 0) { throw 'SDK setup failed' }
+      - uses: actions/download-artifact@v4
+        if: inputs.mode == 'compile'
+        with:
+          name: brave-checkpoint-${{ inputs.previous }}
+          path: D:\brave-checkpoint
+      - name: Prepare or build
+        id: build
+        shell: pwsh
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          python script/windows-checkpoint/stage.py $env:MODE
+          if ($LASTEXITCODE -ne 0) { throw "Stage failed: $LASTEXITCODE" }
+      - name: Upload checkpoint
+        if: steps.build.outputs.finished == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: brave-checkpoint-${{ inputs.stage }}
+          path: |
+            D:\brave-checkpoint\state.tar.gz
+            D:\brave-checkpoint\state-manifest.json
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload installer
+        if: steps.build.outputs.finished == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: brave-windows-installer
+          path: D:\brave-installer\brave_installer.exe
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove previous checkpoint after successful handoff
+        if: inputs.mode == 'compile' && steps.build.outcome == 'success'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          $name = "brave-checkpoint-$env:PREVIOUS"
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/artifacts?per_page=100" | ConvertFrom-Json
+          $artifact = $artifacts.artifacts | Where-Object { $_.name -eq $name } | Select-Object -First 1
+          if ($artifact) {
+            gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($artifact.id)"
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove previous checkpoint $name." }
+          }
