@@ -4,6 +4,7 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
@@ -49,6 +50,12 @@ class CheckpointTests(unittest.TestCase):
                 stream.write(b'corruption')
             with self.assertRaises(ValueError):
                 checkpoint.verify_checkpoint(archive)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows process-group test')
+    def test_build_supervisor_success_and_timeout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(stage.run_build([sys.executable, '-c', 'pass'], temp, 20), 0)
+            self.assertEqual(stage.run_build([sys.executable, '-c', 'import time; time.sleep(60)'], temp, 3), 124)
 
     def test_timestamp_repair(self):
         with tempfile.TemporaryDirectory() as temp:

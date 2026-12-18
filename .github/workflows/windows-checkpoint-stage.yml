@@ -65,7 +65,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $disk = Get-Volume -DriveLetter D
-          if ($disk.FileSystem -ne 'NTFS' -or $disk.SizeRemaining -lt 150GB) { throw 'Need 150 GiB free on NTFS D: for build and checkpoint.' }
+          $freeGiB = [math]::Round($disk.SizeRemaining / 1GB, 1)
+          if ($disk.FileSystem -ne 'NTFS' -or $disk.SizeRemaining -lt 125GB) { throw "Need at least 125 GiB free on NTFS D:; found $freeGiB GiB on $($disk.FileSystem)." }
+          Write-Warning "D: has $freeGiB GiB free. A full build plus checkpoint may need more; insufficient space can still stop the run."
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWord -Force | Out-Null
