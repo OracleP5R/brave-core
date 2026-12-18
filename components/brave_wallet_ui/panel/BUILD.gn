@@ -10,6 +10,8 @@ import("//brave/components/common/typescript.gni")
 import("//mojo/public/tools/bindings/mojom.gni")
 
 transpile_web_ui("brave_wallet_panel_ui") {
+  # Wallet bundles can exceed the default Node heap.
+  node_flags = [ "--max-old-space-size=4096" ]
   output_module = false
   entry_points = [ [
         "brave_wallet_panel",
