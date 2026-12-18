@@ -1,0 +1,71 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import checkpoint
+import stage
+
+
+class CheckpointTests(unittest.TestCase):
+    def test_budget(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(stage.compile_budget((now + timedelta(hours=6)).isoformat(), now), 10800)
+        self.assertEqual(stage.compile_budget((now + timedelta(hours=3)).isoformat(), now), 3600)
+        self.assertEqual(stage.compile_budget((now + timedelta(hours=1)).isoformat(), now), 0)
+        with self.assertRaises(ValueError):
+            stage.compile_budget('2026-01-01T01:00:00', now)
+
+    def test_archive_roundtrip_and_corruption(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / 'source'
+            root.mkdir()
+            data = root / 'file.txt'
+            data.write_text('checkpoint data', encoding='utf-8')
+            timestamp = 1700000000123456700
+            os.utime(data, ns=(timestamp, timestamp))
+            actual_stamp = data.stat().st_mtime_ns
+            (root / 'folder').mkdir()
+            (root / 'folder' / 'child.txt').write_text('nested', encoding='utf-8')
+            os.symlink('folder', root / 'directory-link', target_is_directory=True)
+            archive = base / 'checkpoint' / 'state.tar.gz'
+            checkpoint.create_archive(root, archive)
+            destination = base / 'restored'
+            checkpoint.verify_checkpoint(archive, restore_root=destination)
+            checkpoint.extract_archive(archive, destination)
+            self.assertEqual((destination / 'file.txt').read_text(encoding='utf-8'), 'checkpoint data')
+            self.assertEqual((destination / 'file.txt').stat().st_mtime_ns, actual_stamp)
+            self.assertTrue((destination / 'directory-link').is_symlink())
+            self.assertEqual((destination / 'directory-link' / 'child.txt').read_text(encoding='utf-8'), 'nested')
+            with archive.open('ab') as stream:
+                stream.write(b'corruption')
+            with self.assertRaises(ValueError):
+                checkpoint.verify_checkpoint(archive)
+
+    def test_timestamp_repair(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            last = root / 'src/build/util/LASTCHANGE'
+            last.parent.mkdir(parents=True)
+            stamp = Path(str(last) + '.committime')
+            last.write_text('LASTCHANGE=' + '0' * 40 + '\n', encoding='ascii')
+            stamp.write_text('0', encoding='ascii')
+            with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage.subprocess, 'check_output', return_value='a' * 40 + ' 1700000000\n'):
+                stage.fix_timestamp()
+                self.assertIn('LASTCHANGE=' + 'a' * 40, last.read_text(encoding='ascii'))
+                self.assertEqual(stamp.read_text(encoding='ascii'), '1700000000')
+                stage.subprocess.check_output.reset_mock()
+                stage.fix_timestamp()
+                stage.subprocess.check_output.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

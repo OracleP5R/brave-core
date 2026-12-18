@@ -47,6 +47,10 @@ jobs:
       npm_config_store_dir: D:\brave-ci\pnpm-store
       VPYTHON_VIRTUALENV_ROOT: D:\brave-ci\vpython
     steps:
+      - name: Set job deadline
+        shell: pwsh
+        run: |
+          "BUILD_DEADLINE=$([DateTimeOffset]::UtcNow.AddMinutes(350).ToString('o'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

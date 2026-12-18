@@ -71,3 +71,31 @@ jobs:
       - name: "Toolchain - ${{ steps.inspect.outputs.tools }}"
         shell: powershell
         run: Write-Host 'Toolchain data recorded in step name.'
+  checkpoint-tests:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test checkpoint archive and metadata on Windows
+        id: test
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'checkpoint-test.log'
+          cmd /c "python script\windows-checkpoint\test_checkpoint.py > `"$log`" 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content $log | Write-Host
+          $errors = ((Get-Content $log | Where-Object { $_ -match 'ERROR|FAIL|Error|Exception|Assertion' }) -join ' ')
+          if ($errors.Length -gt 300) { $errors = $errors.Substring(0, 300) }
+          "code=$code" >> $env:GITHUB_OUTPUT
+          "errors=$errors" >> $env:GITHUB_OUTPUT
+      - name: "Checkpoint tests - exit ${{ steps.test.outputs.code }} ${{ steps.test.outputs.errors }}"
+        shell: pwsh
+        env:
+          TEST_EXIT: ${{ steps.test.outputs.code }}
+        run: |
+          if ($env:TEST_EXIT -ne '0') { throw 'Checkpoint tests failed.' }
