@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 from checkpoint import create_archive, extract_archive, verify_checkpoint
 from windows_build_process import run_build
@@ -81,12 +82,20 @@ def fix_timestamp():
     if value.isdigit() and 2142000 < int(value) <= 4294967295 and 'LASTCHANGE=' + '0'*40 not in last.read_text(encoding='utf-8'):
         return
     head, commit_time = subprocess.check_output(['git', '-C', str(BRAVE), 'log', '-1', '--format=%H %ct'], text=True).split()
-    from datetime import datetime, timezone
     timestamp = int(commit_time)
     if not 2142000 < timestamp <= 4294967295:
         raise RuntimeError('Invalid HEAD timestamp')
     last.write_text(f'LASTCHANGE={head}\nLASTCHANGE_YEAR={datetime.fromtimestamp(timestamp, timezone.utc).year}\n', encoding='ascii')
     stamp.write_text(str(timestamp), encoding='ascii')
+
+
+def compile_budget(deadline, now=None):
+    """Leave two hours for interruption, checkpointing and artifact upload."""
+    end = datetime.fromisoformat(deadline.replace('Z', '+00:00'))
+    if end.tzinfo is None:
+        raise ValueError('Build deadline must include a timezone')
+    remaining = int((end - (now or datetime.now(timezone.utc))).total_seconds())
+    return max(0, min(180 * 60, remaining - 120 * 60))
 
 
 def compile_stage():
@@ -97,7 +106,11 @@ def compile_stage():
         raise RuntimeError('pnpm.cmd not found')
     os.environ['SISO_LIMITS'] = 'local=2'
     command = [pnpm, 'run', 'create_dist', 'Release', '--skip_signing']
-    result = run_build(command, BRAVE, 180 * 60)
+    seconds = compile_budget(os.environ['BUILD_DEADLINE'])
+    if seconds < 600:
+        raise RuntimeError('Insufficient time remains for a useful build and safe checkpoint; previous artifact is retained.')
+    print(f'Compilation budget: {seconds // 60} minutes; at least 120 minutes reserved for checkpoint and upload.', flush=True)
+    result = run_build(command, BRAVE, seconds)
     if result == 0:
         installers = list(OUT.glob('brave_installer*.exe'))
         if not installers:

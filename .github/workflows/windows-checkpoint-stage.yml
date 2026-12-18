@@ -47,6 +47,10 @@ jobs:
       npm_config_store_dir: D:\brave-ci\pnpm-store
       VPYTHON_VIRTUALENV_ROOT: D:\brave-ci\vpython
     steps:
+      - name: Set job deadline
+        shell: pwsh
+        run: |
+          "BUILD_DEADLINE=$([DateTimeOffset]::UtcNow.AddMinutes(350).ToString('o'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -61,7 +65,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $disk = Get-Volume -DriveLetter D
-          if ($disk.FileSystem -ne 'NTFS' -or $disk.SizeRemaining -lt 150GB) { throw 'Need 150 GiB free on NTFS D: for build and checkpoint.' }
+          $freeGiB = [math]::Round($disk.SizeRemaining / 1GB, 1)
+          if ($disk.FileSystem -ne 'NTFS' -or $disk.SizeRemaining -lt 125GB) { throw "Need at least 125 GiB free on NTFS D:; found $freeGiB GiB on $($disk.FileSystem)." }
+          Write-Warning "D: has $freeGiB GiB free. A full build plus checkpoint may need more; insufficient space can still stop the run."
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWord -Force | Out-Null
