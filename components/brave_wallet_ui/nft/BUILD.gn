@@ -12,6 +12,8 @@ import("//tools/grit/preprocess_if_expr.gni")
 import("//tools/grit/repack.gni")
 
 transpile_web_ui("nft_display_ui") {
+  # Wallet bundles can exceed the default Node heap.
+  node_flags = [ "--max-old-space-size=4096" ]
   output_module = false
   entry_points = [ [
         "nft",
