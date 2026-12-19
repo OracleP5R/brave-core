@@ -67,6 +67,7 @@ class CheckpointTests(unittest.TestCase):
             def git(*args, cwd=origin):
                 return subprocess.check_output(['git', '-C', str(cwd), *args], text=True).strip()
             git('init')
+            git('config', 'core.autocrlf', 'false')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'user.name', 'Test')
             source = origin / stage.RESUME_SOURCE
@@ -79,7 +80,7 @@ class CheckpointTests(unittest.TestCase):
             git('commit', '-am', 'fix')
             target = git('rev-parse', 'HEAD')
             restored = root / 'restored'
-            git('clone', str(origin), str(restored), cwd=root)
+            git('-c', 'core.autocrlf=false', 'clone', str(origin), str(restored), cwd=root)
             git('checkout', '--detach', base, cwd=restored)
             marker = {'sha': base}
             with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage, 'BRAVE', restored), \
