@@ -6,6 +6,11 @@
 name: Checkpointed Windows installer
 on:
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Run containing stage 4 checkpoint (leave blank for a fresh build)"
+        type: string
+        required: false
 permissions:
   contents: read
   actions: write
@@ -14,17 +19,21 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
+    if: ${{ inputs.resume_run_id == '' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: prepare
       stage: 0
   build-1:
     needs: prepare
+    if: ${{ always() && (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' && inputs.resume_run_id != '')) }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
       stage: 1
-      previous: 0
+      previous: ${{ inputs.resume_run_id != '' && 4 || 0 }}
+      source_run_id: ${{ inputs.resume_run_id }}
+      resume_fix: ${{ inputs.resume_run_id != '' }}
       finished: ${{ needs.prepare.outputs.finished }}
   build-2:
     needs: build-1

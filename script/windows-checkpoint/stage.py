@@ -64,10 +64,54 @@ def prepare():
     output('finished', 'false')
 
 
+# This narrowly scoped migration is only for the stage-4 checkpoint of the
+# failed 3d957609 build; do not silently mix arbitrary source trees.
+RESUME_BASE = '3d957609dee66adf80ed79cc7f0be0edfef779b7'
+RESUME_SOURCE = 'renderer/brave_render_thread_observer.cc'
+RESUME_ALLOWED = {
+    RESUME_SOURCE,
+    '.github/workflows/windows-checkpoint-build.yml',
+    '.github/workflows/windows-checkpoint-stage.yml',
+    'script/windows-checkpoint/stage.py',
+    'script/windows-checkpoint/test_checkpoint.py',
+}
+
+
+def apply_resume_fix(marker):
+    target = os.environ['GITHUB_SHA']
+    if marker.get('sha') != RESUME_BASE:
+        raise RuntimeError('Unexpected source commit in rescue checkpoint')
+    head = subprocess.check_output(['git', '-C', str(BRAVE), 'rev-parse', 'HEAD'], text=True).strip()
+    if head != RESUME_BASE:
+        raise RuntimeError('Checkpoint git HEAD does not match its marker')
+    run('git', '-C', BRAVE, 'fetch', '--depth=1', 'origin', target)
+    changed = set(subprocess.check_output(
+        ['git', '-C', str(BRAVE), 'diff', '--name-only', RESUME_BASE, target],
+        text=True).splitlines())
+    if RESUME_SOURCE not in changed or not changed <= RESUME_ALLOWED:
+        raise RuntimeError(f'Refusing unsupported changes when resuming checkpoint: {changed}')
+    source = BRAVE / RESUME_SOURCE
+    original = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{RESUME_BASE}:{RESUME_SOURCE}'])
+    if source.read_bytes() != original:
+        raise RuntimeError('Checkpoint source file has unexpected modifications')
+    replacement = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{target}:{RESUME_SOURCE}'])
+    if replacement == original:
+        raise RuntimeError('Resume source fix is missing')
+    # Move the detached HEAD and index to the chosen commit without touching any
+    # generated build files. Then write the sole build-affecting source change.
+    run('git', '-C', BRAVE, 'reset', '--mixed', target)
+    source.write_bytes(replacement)
+    marker['sha'] = target
+    (ROOT / 'checkpoint-commit.json').write_text(json.dumps(marker), encoding='utf-8')
+    print(f'Applied verified resume fix from {target}', flush=True)
+
+
 def restore():
     verify_checkpoint(ARCHIVE, restore_root=ROOT)
     extract_archive(ARCHIVE, ROOT)
     marker = json.loads((ROOT / 'checkpoint-commit.json').read_text(encoding='utf-8'))
+    if os.environ.get('RESUME_FIX', '').lower() == 'true':
+        apply_resume_fix(marker)
     if marker['sha'] != os.environ['GITHUB_SHA']:
         raise RuntimeError('Checkpoint does not match workflow commit')
     # This runner and downloaded artifact are ephemeral CI data.

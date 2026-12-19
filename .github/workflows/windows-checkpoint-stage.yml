@@ -16,6 +16,12 @@ on:
       previous:
         type: number
         default: 0
+      source_run_id:
+        type: string
+        default: ''
+      resume_fix:
+        type: boolean
+        default: false
       finished:
         type: string
         default: 'false'
@@ -84,11 +90,14 @@ jobs:
         with:
           name: brave-checkpoint-${{ inputs.previous }}
           path: D:\brave-checkpoint
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id != '' && inputs.source_run_id || github.run_id }}
       - name: Prepare or build
         id: build
         shell: pwsh
         env:
           MODE: ${{ inputs.mode }}
+          RESUME_FIX: ${{ inputs.resume_fix }}
         run: |
           python script/windows-checkpoint/stage.py $env:MODE
           if ($LASTEXITCODE -ne 0) { throw "Stage failed: $LASTEXITCODE" }

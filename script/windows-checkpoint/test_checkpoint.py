@@ -4,6 +4,8 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import json
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -56,6 +58,38 @@ class CheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(stage.run_build([sys.executable, '-c', 'pass'], temp, 20), 0)
             self.assertEqual(stage.run_build([sys.executable, '-c', 'import time; time.sleep(60)'], temp, 3), 124)
+
+    def test_resume_fix_accepts_only_expected_source_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            origin = root / 'origin'
+            origin.mkdir()
+            def git(*args, cwd=origin):
+                return subprocess.check_output(['git', '-C', str(cwd), *args], text=True).strip()
+            git('init')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Test')
+            source = origin / stage.RESUME_SOURCE
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b'old\n')
+            git('add', '.')
+            git('commit', '-m', 'base')
+            base = git('rev-parse', 'HEAD')
+            source.write_bytes(b'fixed\n')
+            git('commit', '-am', 'fix')
+            target = git('rev-parse', 'HEAD')
+            restored = root / 'restored'
+            git('clone', str(origin), str(restored), cwd=root)
+            git('checkout', '--detach', base, cwd=restored)
+            marker = {'sha': base}
+            with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage, 'BRAVE', restored), \
+                 mock.patch.object(stage, 'RESUME_BASE', base), mock.patch.dict(os.environ, {'GITHUB_SHA': target}):
+                stage.apply_resume_fix(marker)
+                self.assertEqual((restored / stage.RESUME_SOURCE).read_bytes(), b'fixed\n')
+                self.assertEqual(git('rev-parse', 'HEAD', cwd=restored), target)
+                self.assertEqual(json.loads((root / 'checkpoint-commit.json').read_text())['sha'], target)
+                with self.assertRaises(RuntimeError):
+                    stage.apply_resume_fix({'sha': 'wrong'})
 
     def test_timestamp_repair(self):
         with tempfile.TemporaryDirectory() as temp:

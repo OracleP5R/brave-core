@@ -7,14 +7,15 @@
 
 #include <utility>
 
+#include "base/no_destructor.h"
 #include "brave/components/liquid_glass/renderer/liquid_glass_renderer_config.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 
 namespace {
 
 brave::mojom::DynamicParams* GetDynamicConfigParams() {
-  static brave::mojom::DynamicParams dynamic_params;
-  return &dynamic_params;
+  static base::NoDestructor<brave::mojom::DynamicParams> dynamic_params;
+  return dynamic_params.get();
 }
 
 }  // namespace
