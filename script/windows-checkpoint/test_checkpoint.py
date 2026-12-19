@@ -81,6 +81,7 @@ class CheckpointTests(unittest.TestCase):
             target = git('rev-parse', 'HEAD')
             restored = root / 'restored'
             git('-c', 'core.autocrlf=false', 'clone', str(origin), str(restored), cwd=root)
+            git('config', 'core.autocrlf', 'false', cwd=restored)
             git('checkout', '--detach', base, cwd=restored)
             marker = {'sha': base}
             with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage, 'BRAVE', restored), \
