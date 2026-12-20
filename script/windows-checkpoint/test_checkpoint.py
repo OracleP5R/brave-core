@@ -97,6 +97,37 @@ class CheckpointTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     stage.apply_resume_fix({'sha': 'wrong'})
 
+    def test_resume_existing_checkpoint_allows_only_workflow_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            origin = root / 'origin'
+            origin.mkdir()
+            def git(*args, cwd=origin):
+                return subprocess.check_output(['git', '-C', str(cwd), *args], text=True).strip()
+            git('init')
+            git('config', 'core.autocrlf', 'false')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Test')
+            workflow = origin / '.github/workflows/windows-checkpoint-build.yml'
+            workflow.parent.mkdir(parents=True)
+            workflow.write_bytes(b'old\n')
+            git('add', '.')
+            git('commit', '-m', 'base')
+            base = git('rev-parse', 'HEAD')
+            workflow.write_bytes(b'new\n')
+            git('commit', '-am', 'workflow')
+            target = git('rev-parse', 'HEAD')
+            restored = root / 'restored'
+            git('-c', 'core.autocrlf=false', 'clone', str(origin), str(restored), cwd=root)
+            git('config', 'core.autocrlf', 'false', cwd=restored)
+            git('checkout', '--detach', base, cwd=restored)
+            with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage, 'BRAVE', restored), \
+                 mock.patch.object(stage, 'CONTINUE_BASE', base), mock.patch.dict(os.environ, {'GITHUB_SHA': target}):
+                marker = {'sha': base}
+                stage.apply_resume_fix(marker)
+                self.assertEqual(marker['sha'], target)
+                self.assertEqual(git('rev-parse', 'HEAD', cwd=restored), target)
+
     def test_timestamp_repair(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

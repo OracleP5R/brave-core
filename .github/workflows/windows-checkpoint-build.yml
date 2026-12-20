@@ -8,8 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       resume_run_id:
-        description: "Run containing stage 4 checkpoint (leave blank for a fresh build)"
+        description: "Run containing the checkpoint (leave blank for a fresh build)"
         type: string
+        required: false
+      resume_stage:
+        description: "Checkpoint stage number in the source run"
+        type: string
+        default: '4'
         required: false
 permissions:
   contents: read
@@ -31,12 +36,13 @@ jobs:
     with:
       mode: compile
       stage: 1
-      previous: ${{ inputs.resume_run_id != '' && 4 || 0 }}
+      previous: ${{ inputs.resume_run_id != '' && fromJSON(inputs.resume_stage || '4') || 0 }}
       source_run_id: ${{ inputs.resume_run_id }}
       resume_fix: ${{ inputs.resume_run_id != '' }}
       finished: ${{ needs.prepare.outputs.finished }}
   build-2:
     needs: build-1
+    if: ${{ always() && needs.build-1.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -45,6 +51,7 @@ jobs:
       finished: ${{ needs.build-1.outputs.finished }}
   build-3:
     needs: build-2
+    if: ${{ always() && needs.build-2.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -53,6 +60,7 @@ jobs:
       finished: ${{ needs.build-2.outputs.finished }}
   build-4:
     needs: build-3
+    if: ${{ always() && needs.build-3.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -61,6 +69,7 @@ jobs:
       finished: ${{ needs.build-3.outputs.finished }}
   build-5:
     needs: build-4
+    if: ${{ always() && needs.build-4.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -69,6 +78,7 @@ jobs:
       finished: ${{ needs.build-4.outputs.finished }}
   build-6:
     needs: build-5
+    if: ${{ always() && needs.build-5.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -77,6 +87,7 @@ jobs:
       finished: ${{ needs.build-5.outputs.finished }}
   build-7:
     needs: build-6
+    if: ${{ always() && needs.build-6.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -85,6 +96,7 @@ jobs:
       finished: ${{ needs.build-6.outputs.finished }}
   build-8:
     needs: build-7
+    if: ${{ always() && needs.build-7.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -93,6 +105,7 @@ jobs:
       finished: ${{ needs.build-7.outputs.finished }}
   build-9:
     needs: build-8
+    if: ${{ always() && needs.build-8.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -101,6 +114,7 @@ jobs:
       finished: ${{ needs.build-8.outputs.finished }}
   build-10:
     needs: build-9
+    if: ${{ always() && needs.build-9.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -109,6 +123,7 @@ jobs:
       finished: ${{ needs.build-9.outputs.finished }}
   build-11:
     needs: build-10
+    if: ${{ always() && needs.build-10.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -117,6 +132,7 @@ jobs:
       finished: ${{ needs.build-10.outputs.finished }}
   build-12:
     needs: build-11
+    if: ${{ always() && needs.build-11.result == 'success' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -125,13 +141,15 @@ jobs:
       finished: ${{ needs.build-11.outputs.finished }}
   final-status:
     needs: build-12
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check installer status
         env:
           FINISHED: ${{ needs.build-12.outputs.finished }}
+          BUILD_RESULT: ${{ needs.build-12.result }}
         run: |
-          if [ "$FINISHED" != "true" ]; then
+          if [ "$BUILD_RESULT" != "success" ] || [ "$FINISHED" != "true" ]; then
             echo "Build did not finish within 12 stages; last checkpoint retained for one day."
             exit 1
           fi

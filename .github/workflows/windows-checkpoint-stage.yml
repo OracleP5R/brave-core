@@ -132,7 +132,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Remove previous checkpoint after successful handoff
-        if: inputs.mode == 'compile' && steps.build.outcome == 'success'
+        if: inputs.mode == 'compile' && inputs.source_run_id == '' && steps.build.outcome == 'success'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

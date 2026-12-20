@@ -64,9 +64,10 @@ def prepare():
     output('finished', 'false')
 
 
-# This narrowly scoped migration is only for the stage-4 checkpoint of the
-# failed 3d957609 build; do not silently mix arbitrary source trees.
+# Only the original stage-4 checkpoint or the known resumed checkpoint may be
+# migrated; arbitrary source trees must not be mixed with build outputs.
 RESUME_BASE = '3d957609dee66adf80ed79cc7f0be0edfef779b7'
+CONTINUE_BASE = '5e5a71fa058d7a314870ae86e9c86cb967d0bf6d'
 RESUME_SOURCES = {
     'renderer/brave_render_thread_observer.cc',
     'browser/ui/views/liquid_glass/liquid_glass_native_backdrop_win.cc',
@@ -83,21 +84,23 @@ RESUME_ALLOWED = RESUME_SOURCES | {
 
 def apply_resume_fix(marker):
     target = os.environ['GITHUB_SHA']
-    if marker.get('sha') != RESUME_BASE:
+    base = marker.get('sha')
+    if base not in (RESUME_BASE, CONTINUE_BASE):
         raise RuntimeError('Unexpected source commit in rescue checkpoint')
     head = subprocess.check_output(['git', '-C', str(BRAVE), 'rev-parse', 'HEAD'], text=True).strip()
-    if head != RESUME_BASE:
+    if head != base:
         raise RuntimeError('Checkpoint git HEAD does not match its marker')
     run('git', '-C', BRAVE, 'fetch', '--depth=1', 'origin', target)
     changed = set(subprocess.check_output(
-        ['git', '-C', str(BRAVE), 'diff', '--name-only', RESUME_BASE, target],
+        ['git', '-C', str(BRAVE), 'diff', '--name-only', base, target],
         text=True).splitlines())
-    if not RESUME_SOURCES <= changed or not changed <= RESUME_ALLOWED:
+    allowed = RESUME_ALLOWED if base == RESUME_BASE else RESUME_ALLOWED - RESUME_SOURCES
+    if not changed <= allowed or (base == RESUME_BASE and not RESUME_SOURCES <= changed):
         raise RuntimeError(f'Refusing unsupported changes when resuming checkpoint: {changed}')
     replacements = {}
-    for path in sorted(RESUME_SOURCES):
+    for path in sorted(RESUME_SOURCES if base == RESUME_BASE else ()):
         source = BRAVE / path
-        original = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{RESUME_BASE}:{path}'])
+        original = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{base}:{path}'])
         if source.read_bytes() != original:
             raise RuntimeError(f'Checkpoint source file has unexpected modifications: {path}')
         replacement = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{target}:{path}'])
