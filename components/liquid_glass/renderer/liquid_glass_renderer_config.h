@@ -11,6 +11,7 @@
 
 #include "base/callback_list.h"
 #include "base/functional/callback.h"
+#include "base/no_destructor.h"
 
 namespace liquid_glass {
 
@@ -36,6 +37,8 @@ class LiquidGlassRendererConfig {
   Subscription Subscribe(base::RepeatingClosure callback);
 
  private:
+  friend class base::NoDestructor<LiquidGlassRendererConfig>;
+
   LiquidGlassRendererConfig();
   ~LiquidGlassRendererConfig();
 

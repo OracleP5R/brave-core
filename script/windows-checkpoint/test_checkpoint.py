@@ -57,6 +57,7 @@ class CheckpointTests(unittest.TestCase):
     def test_build_supervisor_success_and_timeout(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(stage.run_build([sys.executable, '-c', 'pass'], temp, 20), 0)
+            self.assertEqual(stage.run_build([sys.executable, '-c', 'raise SystemExit(1)'], temp, 20), 1)
             self.assertEqual(stage.run_build([sys.executable, '-c', 'import time; time.sleep(60)'], temp, 3), 124)
 
     def test_resume_fix_accepts_only_expected_source_change(self):

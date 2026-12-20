@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 TIMEOUT = 124
@@ -22,18 +23,26 @@ def run_build(command, cwd, seconds, grace=120):
     startup.wShowWindow = 0
     # An isolated console makes CTRL_BREAK available on headless Actions runners
     # without delivering it to the runner, the caller or unrelated processes.
-    process = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), "--seconds", str(seconds),
-         "--grace", str(grace), "--cwd", str(cwd), "--", *map(str, command)],
-        creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
-        stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
-    try:
-        return process.wait(timeout=seconds + grace + 60)
-    except subprocess.TimeoutExpired:
-        # The supervisor owns a kill-on-close job containing only its build.
-        process.kill()
-        process.wait(timeout=30)
-        raise RuntimeError("Build supervisor did not stop safely; refusing checkpoint")
+    with tempfile.TemporaryDirectory(prefix="brave-supervisor-") as temp:
+        completion = Path(temp) / "completed"
+        process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--seconds", str(seconds),
+             "--grace", str(grace), "--cwd", str(cwd), "--completion", str(completion),
+             "--", *map(str, command)],
+            creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
+            stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
+        try:
+            result = process.wait(timeout=seconds + grace + 60)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=30)
+            raise RuntimeError("Build supervisor did not stop safely; refusing checkpoint")
+        # A nonzero exit alone cannot distinguish a compiler error from a
+        # supervisor crash. Only the supervisor writes this after it has waited
+        # for all owned child processes to exit.
+        if not completion.exists() or completion.read_text(encoding="ascii") != str(result):
+            raise RuntimeError("Build supervisor did not confirm a safe stop; refusing checkpoint")
+        return result
 
 
 class BasicLimits(ctypes.Structure):
@@ -144,12 +153,15 @@ def main():
     parser.add_argument("--seconds", type=float, required=True)
     parser.add_argument("--grace", type=float, default=120)
     parser.add_argument("--cwd", required=True)
+    parser.add_argument("--completion", required=True)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command or args.seconds <= 0 or args.grace <= 0:
         raise ValueError("Command and positive shutdown deadlines are required")
-    return supervise(command, args.cwd, args.seconds, args.grace)
+    result = supervise(command, args.cwd, args.seconds, args.grace)
+    Path(args.completion).write_text(str(result), encoding="ascii")
+    return result
 
 
 if __name__ == "__main__":

@@ -70,11 +70,13 @@ RESUME_BASE = '3d957609dee66adf80ed79cc7f0be0edfef779b7'
 RESUME_SOURCES = {
     'renderer/brave_render_thread_observer.cc',
     'browser/ui/views/liquid_glass/liquid_glass_native_backdrop_win.cc',
+    'components/liquid_glass/renderer/liquid_glass_renderer_config.h',
 }
 RESUME_ALLOWED = RESUME_SOURCES | {
     '.github/workflows/windows-checkpoint-build.yml',
     '.github/workflows/windows-checkpoint-stage.yml',
     'script/windows-checkpoint/stage.py',
+    'script/windows-checkpoint/windows_build_process.py',
     'script/windows-checkpoint/test_checkpoint.py',
 }
 
@@ -170,13 +172,16 @@ def compile_stage():
         shutil.copy2(installers[0], dest / 'brave_installer.exe')
         output('finished', 'true')
         return
-    if result != 124:
+    if result not in (1, 124):
         raise RuntimeError(f'Build failed or could not be stopped safely: {result}')
     if (OUT / 'gn_gen.guard').exists() or not (OUT / 'build.ninja').exists():
         raise RuntimeError('GN generation did not finish; refusing checkpoint')
     # Guard is left only by the intentionally interrupted CI build.
     (OUT / 'build.guard').unlink(missing_ok=True)
     create_archive(ROOT, ARCHIVE)
+    if result == 1:
+        output('failure_checkpoint', 'true')
+        raise RuntimeError('Build failed; a recovery checkpoint was saved for upload.')
     output('finished', 'false')
 
 
