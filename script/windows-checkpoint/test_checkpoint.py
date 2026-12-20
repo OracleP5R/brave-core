@@ -70,13 +70,15 @@ class CheckpointTests(unittest.TestCase):
             git('config', 'core.autocrlf', 'false')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'user.name', 'Test')
-            source = origin / stage.RESUME_SOURCE
-            source.parent.mkdir(parents=True)
-            source.write_bytes(b'old\n')
+            sources = [origin / path for path in sorted(stage.RESUME_SOURCES)]
+            for source in sources:
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(b'old\n')
             git('add', '.')
             git('commit', '-m', 'base')
             base = git('rev-parse', 'HEAD')
-            source.write_bytes(b'fixed\n')
+            for source in sources:
+                source.write_bytes(b'fixed\n')
             git('commit', '-am', 'fix')
             target = git('rev-parse', 'HEAD')
             restored = root / 'restored'
@@ -87,7 +89,8 @@ class CheckpointTests(unittest.TestCase):
             with mock.patch.object(stage, 'ROOT', root), mock.patch.object(stage, 'BRAVE', restored), \
                  mock.patch.object(stage, 'RESUME_BASE', base), mock.patch.dict(os.environ, {'GITHUB_SHA': target}):
                 stage.apply_resume_fix(marker)
-                self.assertEqual((restored / stage.RESUME_SOURCE).read_bytes(), b'fixed\n')
+                for path in stage.RESUME_SOURCES:
+                    self.assertEqual((restored / path).read_bytes(), b'fixed\n')
                 self.assertEqual(git('rev-parse', 'HEAD', cwd=restored), target)
                 self.assertEqual(json.loads((root / 'checkpoint-commit.json').read_text())['sha'], target)
                 with self.assertRaises(RuntimeError):

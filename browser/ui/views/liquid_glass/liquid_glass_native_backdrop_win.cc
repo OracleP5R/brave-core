@@ -11,6 +11,8 @@
 
 #include "base/logging.h"
 #include "base/win/windows_version.h"
+#include "ui/aura/window.h"
+#include "ui/aura/window_tree_host.h"
 #include "ui/color/color_provider_key.h"
 #include "ui/views/widget/widget.h"
 

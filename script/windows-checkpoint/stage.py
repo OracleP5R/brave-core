@@ -67,9 +67,11 @@ def prepare():
 # This narrowly scoped migration is only for the stage-4 checkpoint of the
 # failed 3d957609 build; do not silently mix arbitrary source trees.
 RESUME_BASE = '3d957609dee66adf80ed79cc7f0be0edfef779b7'
-RESUME_SOURCE = 'renderer/brave_render_thread_observer.cc'
-RESUME_ALLOWED = {
-    RESUME_SOURCE,
+RESUME_SOURCES = {
+    'renderer/brave_render_thread_observer.cc',
+    'browser/ui/views/liquid_glass/liquid_glass_native_backdrop_win.cc',
+}
+RESUME_ALLOWED = RESUME_SOURCES | {
     '.github/workflows/windows-checkpoint-build.yml',
     '.github/workflows/windows-checkpoint-stage.yml',
     'script/windows-checkpoint/stage.py',
@@ -88,19 +90,23 @@ def apply_resume_fix(marker):
     changed = set(subprocess.check_output(
         ['git', '-C', str(BRAVE), 'diff', '--name-only', RESUME_BASE, target],
         text=True).splitlines())
-    if RESUME_SOURCE not in changed or not changed <= RESUME_ALLOWED:
+    if not RESUME_SOURCES <= changed or not changed <= RESUME_ALLOWED:
         raise RuntimeError(f'Refusing unsupported changes when resuming checkpoint: {changed}')
-    source = BRAVE / RESUME_SOURCE
-    original = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{RESUME_BASE}:{RESUME_SOURCE}'])
-    if source.read_bytes() != original:
-        raise RuntimeError('Checkpoint source file has unexpected modifications')
-    replacement = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{target}:{RESUME_SOURCE}'])
-    if replacement == original:
-        raise RuntimeError('Resume source fix is missing')
-    # Move the detached HEAD and index to the chosen commit without touching any
-    # generated build files. Then write the sole build-affecting source change.
+    replacements = {}
+    for path in sorted(RESUME_SOURCES):
+        source = BRAVE / path
+        original = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{RESUME_BASE}:{path}'])
+        if source.read_bytes() != original:
+            raise RuntimeError(f'Checkpoint source file has unexpected modifications: {path}')
+        replacement = subprocess.check_output(['git', '-C', str(BRAVE), 'show', f'{target}:{path}'])
+        if replacement == original:
+            raise RuntimeError(f'Resume source fix is missing: {path}')
+        replacements[source] = replacement
+    # Move HEAD and index without touching generated build files, then update
+    # only the verified build-affecting source files.
     run('git', '-C', BRAVE, 'reset', '--mixed', target)
-    source.write_bytes(replacement)
+    for source, replacement in replacements.items():
+        source.write_bytes(replacement)
     marker['sha'] = target
     (ROOT / 'checkpoint-commit.json').write_text(json.dumps(marker), encoding='utf-8')
     print(f'Applied verified resume fix from {target}', flush=True)
