@@ -68,6 +68,7 @@ def prepare():
 # migrated; arbitrary source trees must not be mixed with build outputs.
 RESUME_BASE = '3d957609dee66adf80ed79cc7f0be0edfef779b7'
 CONTINUE_BASE = '5e5a71fa058d7a314870ae86e9c86cb967d0bf6d'
+CONTINUE_BASE_2 = '0b8bd641f222770493ea7d3b7d4dc0d1b62b28e0'
 RESUME_SOURCES = {
     'renderer/brave_render_thread_observer.cc',
     'browser/ui/views/liquid_glass/liquid_glass_native_backdrop_win.cc',
@@ -85,7 +86,7 @@ RESUME_ALLOWED = RESUME_SOURCES | {
 def apply_resume_fix(marker):
     target = os.environ['GITHUB_SHA']
     base = marker.get('sha')
-    if base not in (RESUME_BASE, CONTINUE_BASE):
+    if base not in (RESUME_BASE, CONTINUE_BASE, CONTINUE_BASE_2):
         raise RuntimeError('Unexpected source commit in rescue checkpoint')
     head = subprocess.check_output(['git', '-C', str(BRAVE), 'rev-parse', 'HEAD'], text=True).strip()
     if head != base:
