@@ -7,6 +7,10 @@ name: Checkpointed Windows installer
 on:
   workflow_dispatch:
     inputs:
+      extract_installer:
+        description: "Recover the completed installer from the stage-12 checkpoint"
+        type: boolean
+        default: false
       resume_run_id:
         description: "Run containing the checkpoint (leave blank for a fresh build)"
         type: string
@@ -23,15 +27,40 @@ concurrency:
   group: checkpointed-windows-installer
   cancel-in-progress: false
 jobs:
+  recover-installer:
+    if: ${{ inputs.extract_installer }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: brave-checkpoint-12
+          run-id: 50671377008
+          github-token: ${{ github.token }}
+          path: D:\brave-checkpoint
+      - name: Verify checkpoint and recover installer
+        run: python script/windows-checkpoint/extract_installer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brave-windows-installer-recovered
+          path: D:\brave-installer\brave_installer.exe
+          retention-days: 7
+          if-no-files-found: error
   prepare:
-    if: ${{ inputs.resume_run_id == '' }}
+    if: ${{ !inputs.extract_installer && inputs.resume_run_id == '' }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: prepare
       stage: 0
   build-1:
     needs: prepare
-    if: ${{ always() && (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' && inputs.resume_run_id != '')) }}
+    if: ${{ always() && !inputs.extract_installer && (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' && inputs.resume_run_id != '')) }}
     uses: ./.github/workflows/windows-checkpoint-stage.yml
     with:
       mode: compile
@@ -141,7 +170,7 @@ jobs:
       finished: ${{ needs.build-11.outputs.finished }}
   final-status:
     needs: build-12
-    if: ${{ always() }}
+    if: ${{ always() && !inputs.extract_installer }}
     runs-on: ubuntu-latest
     steps:
       - name: Check installer status

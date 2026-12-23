@@ -5,6 +5,9 @@
 
 import os
 import json
+import io
+import struct
+import tarfile
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -14,6 +17,7 @@ import unittest
 from unittest import mock
 
 import checkpoint
+import extract_installer
 import stage
 
 
@@ -127,6 +131,30 @@ class CheckpointTests(unittest.TestCase):
                 stage.apply_resume_fix(marker)
                 self.assertEqual(marker['sha'], target)
                 self.assertEqual(git('rev-parse', 'HEAD', cwd=restored), target)
+
+    def test_recover_installer_checks_marker_and_pe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / 'state.tar.gz'
+            destination = root / 'installer.exe'
+            image = bytearray(1024 * 1024)
+            image[:2] = b'MZ'
+            struct.pack_into('<I', image, 0x3c, 128)
+            image[128:132] = b'PE\0\0'
+            struct.pack_into('<H', image, 132, 0x8664)
+            with tarfile.open(archive, 'w:gz') as stream:
+                for name, data in ((extract_installer.MARKER, b'{"sha":"abc"}'),
+                                   (extract_installer.INSTALLER, image)):
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(data)
+                    stream.addfile(entry, io.BytesIO(data))
+            with mock.patch.object(extract_installer, 'verify_checkpoint'):
+                extract_installer.extract(archive, destination, 'abc')
+                self.assertEqual(destination.read_bytes(), image)
+                destination.unlink()
+                with self.assertRaises(RuntimeError):
+                    extract_installer.extract(archive, destination, 'wrong')
+                self.assertFalse(destination.exists())
 
     def test_timestamp_repair(self):
         with tempfile.TemporaryDirectory() as temp:
